@@ -2,6 +2,7 @@
 import json
 import logging
 import threading
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -47,6 +48,8 @@ class ConnectorService:
         self._guard = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._pool: ThreadPoolExecutor | None = None
+        self._running: dict[str, Future] = {}
 
     def connector(self, connection: dict[str, Any]) -> Connector:
         factory = self.client_factories.get(connection['provider'])
@@ -132,17 +135,33 @@ class ConnectorService:
                 ready.append(connection['id'])
         return ready
 
-    def run_due(self) -> None:
-        for connection_id in self.due():
-            try:
-                self.sync(connection_id)
-            except Exception:  # Failures are recorded in the connection state.
-                continue
+    def _sync_quietly(self, connection_id: str) -> None:
+        try:
+            self.sync(connection_id)
+        except Exception:  # Failures are recorded in the connection state.
+            pass
 
-    def start(self, poll_seconds: float = 15.0) -> None:
+    def run_due(self) -> None:
+        """Sync every due connection. Without a running scheduler, syncs run one after another."""
+        if self._pool is None:
+            for connection_id in self.due():
+                self._sync_quietly(connection_id)
+            return
+        # Connections sync in parallel so one slow source does not delay the others;
+        # a connection whose previous sync is still running is not started again.
+        self._running = {key: future for key, future in self._running.items() if not future.done()}
+        for connection_id in self.due():
+            if connection_id not in self._running:
+                self._running[connection_id] = self._pool.submit(self._sync_quietly, connection_id)
+
+    def start(self, poll_seconds: float = 15.0, workers: int = 4) -> None:
         if self._thread and self._thread.is_alive():
             return
+        recovered = self.registry.recover_interrupted()
+        if recovered:
+            LOG.warning('Marked %d interrupted connection sync(s) for retry.', len(recovered))
         self._stop.clear()
+        self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix='connector-sync')
 
         def loop() -> None:
             while not self._stop.wait(poll_seconds):
@@ -151,7 +170,13 @@ class ConnectorService:
         self._thread = threading.Thread(target=loop, name='connector-scheduler', daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, timeout: float = 30.0) -> None:
         self._stop.set()
         if self._thread:
-            self._thread.join(timeout=30)
+            self._thread.join(timeout=timeout)
+        if self._pool:
+            # Let running syncs finish (bounded) so they are not left marked as interrupted.
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            wait(list(self._running.values()), timeout=timeout)
+            self._pool = None
+        self._running = {}

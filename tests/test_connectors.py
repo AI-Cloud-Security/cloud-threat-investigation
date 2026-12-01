@@ -480,6 +480,54 @@ class RegistryTests(ConnectorTestCase):
         self.assertNotIn(gcp['id'], self.service.due(later))
 
 
+    def test_interrupted_sync_is_marked_for_retry_on_start(self):
+        aws, gcp = self.aws(), self.gcp()
+        self.registry.update_state(aws['id'], status='running', last_message='Earlier result')
+        self.service.sync(gcp['id'])
+        self.service.start(poll_seconds=3600)
+        try:
+            state = self.registry.get(aws['id'])['state']
+            self.assertEqual(state['status'], 'error')
+            self.assertIn('interrupted', state['last_error'])
+            self.assertEqual(self.registry.get(gcp['id'])['state']['status'], 'ok')
+        finally:
+            self.service.stop()
+        self.trail_file('f.json.gz', CLOUDTRAIL['Records'][:1])
+        self.assertEqual(self.service.sync(aws['id'])['created'], 1)
+        self.assertEqual(self.registry.get(aws['id'])['state']['status'], 'ok')
+
+    def test_slow_connection_does_not_delay_others(self):
+        aws, gcp = self.aws(), self.gcp()
+        self.pubsub.publish(json.dumps(GCP[0]).encode())
+        entered, release = threading.Event(), threading.Event()
+        receive = self.sqs.receive
+        receives = []
+
+        def slow_receive(max_messages, wait_seconds):
+            receives.append(max_messages)
+            entered.set()
+            release.wait(10)
+            return receive(max_messages, wait_seconds)
+
+        self.sqs.receive = slow_receive
+        self.service.start(poll_seconds=3600)
+        try:
+            self.service.run_due()
+            self.assertTrue(entered.wait(5))
+            deadline = datetime.now() + timedelta(seconds=5)
+            while self.registry.get(gcp['id'])['state']['status'] != 'ok' and datetime.now() < deadline:
+                threading.Event().wait(0.02)
+            self.assertEqual(self.registry.get(gcp['id'])['state']['status'], 'ok')
+            self.assertEqual(self.registry.get(aws['id'])['state']['status'], 'running')
+            with mock.patch.object(self.service, 'due', return_value=[aws['id']]):
+                self.service.run_due()  # AWS is still syncing: it must not be started twice
+            self.assertEqual(len(receives), 1)
+            self.assertEqual(len(self.service._running), 1)
+        finally:
+            release.set()
+            self.service.stop()
+
+
 class ConnectionApiTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

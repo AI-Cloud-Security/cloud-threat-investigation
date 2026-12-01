@@ -5,8 +5,10 @@
 ### Fixes
 - AWS connections now honour the batch size: messages are received in rounds of up to 10 (the SQS limit) until the batch is full or the queue is empty. Previously each sync read at most 10 messages.
 - An unreadable AWS queue message (not JSON, malformed, missing or inaccessible object, invalid gzip, over 16 MiB) is reported as a rejected payload and left for retry or the dead-letter queue instead of failing the whole sync.
+- A sync interrupted by a service stop no longer shows as "Syncing" forever: on start, the scheduler marks it as failed with an explanation, and the next sync re-reads the unacknowledged data.
 
 ### Performance
+- The scheduler syncs due connections in parallel (up to four at a time), so a slow source no longer delays the others; a connection is never synced twice concurrently. On shutdown, running syncs are given up to 30 seconds to finish.
 - Incidents that passed full signature and integrity verification are not re-verified while their stored bytes are unchanged; any modification is still detected on the next read. Listing 300 incidents is about 7x faster.
 - Index on tenant, principal and resource; streamed events select the incident to extend from stored state and fully verify only that incident.
 

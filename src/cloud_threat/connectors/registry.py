@@ -25,6 +25,10 @@ EMPTY_STATE = {'cursor': {}, 'last_run_at': None, 'last_success_at': None, 'stat
                'last_message': '', 'runs': 0, 'payloads_received': 0, 'payloads_rejected': 0, 'records_imported': 0,
                'cases_created': 0, 'cases_updated': 0}
 
+INTERRUPTED = ('The previous sync was interrupted before it finished, for example because the service stopped. '
+               'Nothing was acknowledged, so the data will be read again on the next sync.')
+
+
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -146,6 +150,23 @@ class ConnectionRegistry:
         with self._db() as db:
             if db.execute('DELETE FROM connections WHERE id=?', (connection_id,)).rowcount == 0:
                 raise NotFoundError('Connection not found.')
+
+    def recover_interrupted(self) -> tuple[str, ...]:
+        """Mark syncs left in the running state by a stopped process as failed.
+
+        Nothing was acknowledged for an interrupted sync, so the provider
+        redelivers its data on the next run and re-imported events are idempotent.
+        """
+        recovered = []
+        with self._db() as db:
+            for row in db.execute('SELECT connection_id, state FROM connection_state').fetchall():
+                state = json.loads(row['state'])
+                if state.get('status') == 'running':
+                    state.update(status='error', last_error=INTERRUPTED)
+                    db.execute('UPDATE connection_state SET state=? WHERE connection_id=?',
+                               (json.dumps(state), row['connection_id']))
+                    recovered.append(row['connection_id'])
+        return tuple(recovered)
 
     def update_state(self, connection_id: str, **changes: Any) -> dict[str, Any]:
         with self._db() as db:
