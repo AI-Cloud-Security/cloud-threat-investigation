@@ -21,6 +21,7 @@
 - Signature tests assert `InvalidSignature` instead of any exception.
 - Container image built from a digest-pinned base image with connector SDKs constrained to the versions tested in CI.
 - GitHub Actions pinned to commit SHAs; Dependabot proposes weekly updates for pip, Actions and the base image.
+- CI tests Python 3.12 to 3.15 on Windows and Linux, runs the connector tests on 3.12 and 3.15, and checks the UI on Node.js 24 (Node.js 20 reached end of life).
 
 ## 0.4.0
 

@@ -126,9 +126,9 @@ python -m pip install build
 python -m build
 ```
 
-The JavaScript controller harness requires Node.js 20 or newer and uses its standard library only. It drives UI handlers against a real temporary Python HTTP workspace. It checks rendered content and state transitions with a small DOM substitute; browser layout, native form behavior and assistive-technology conformance still require browser testing. Node is optional for users running the application.
+The JavaScript controller harness requires Node.js 22 or newer (CI uses Node.js 24) and uses its standard library only. It drives UI handlers against a real temporary Python HTTP workspace. It checks rendered content and state transitions with a small DOM substitute; browser layout, native form behavior and assistive-technology conformance still require browser testing. Node is optional for users running the application.
 
-CI is configured for Windows/Linux and Python 3.12/3.13, the Node controller check, a connector job with the real provider SDKs and moto, and a container build. Local checks do not establish that the remote matrix passed. Validate an installed wheel outside the source checkout and confirm HTML/CSS/JS and included resources are packaged. Keep private workspace files out of wheel, sdist, ZIP and git. The project is released under the MIT License.
+CI is configured for Windows/Linux and Python 3.12 to 3.15, the Node controller check, a connector job with the real provider SDKs and moto on Python 3.12 and 3.15, and a container build. Local checks do not establish that the remote matrix passed. Validate an installed wheel outside the source checkout and confirm HTML/CSS/JS and included resources are packaged. Keep private workspace files out of wheel, sdist, ZIP and git. The project is released under the MIT License.
 
 ## Adding a source adapter
 

@@ -200,7 +200,7 @@ python run.py explain --model model.json --features features.json
 python run.py connections list                  # live connections and their health
 python run.py connections sync                  # sync every enabled connection now
 python scripts/check_repository.py              # repository hygiene checks
-node scripts/ui_checks.mjs                      # optional UI controller checks (Node.js 20+)
+node scripts/ui_checks.mjs                      # optional UI controller checks (Node.js 22+)
 ```
 
 Standalone single-bundle tools for engineering checks:
