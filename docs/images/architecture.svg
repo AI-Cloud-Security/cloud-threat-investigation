@@ -7,7 +7,7 @@
 <rect x="40" y="22" width="42" height="42" rx="10" fill="#2563eb"/>
 <g transform="translate(49,30)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1l9 3.6v6.2c0 5-3.6 9-9 11-5.4-2-9-6-9-11V4.6z"/><path d="M7.8 11.6l3 3 5.4-5.6"/></g>
 <text x="98" y="42" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="22" font-weight="700" fill="#ffffff" text-anchor="start" letter-spacing="0">Cloud Threat Investigation</text>
-<text x="98" y="65" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#a9b8d0" text-anchor="start" letter-spacing="0">System architecture · v0.3.0</text>
+<text x="98" y="65" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#a9b8d0" text-anchor="start" letter-spacing="0">System architecture · v0.4.0</text>
 <text x="1560" y="42" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#dbe6f7" text-anchor="end" letter-spacing="0">Explainable, tamper-evident evidence for cloud security decisions</text>
 <text x="1560" y="65" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#8fa2c0" text-anchor="end" letter-spacing="0">Python 3.12+ · single runtime dependency (cryptography) · no frontend build</text>
 <rect x="330" y="112" width="950" height="640" rx="16" fill="#ffffff" fill-opacity=".55" stroke="#2563eb" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="7 6"/>
@@ -28,23 +28,23 @@
 <rect x="56" y="191" width="26" height="26" rx="7" fill="#f1f5f9"/>
 <g transform="translate(60,195)" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15h10a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 5 8.5 3.25 3.25 0 0 0 5 15z"/></g>
 <text x="92" y="209" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">AWS CloudTrail</text>
-<text x="92" y="229" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Management and S3 data events</text>
+<text x="92" y="229" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Live via S3 + SQS · or file export</text>
 <g filter="url(#shadow)"><rect x="40" y="258" width="250" height="66" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
 <rect x="40" y="268" width="3.5" height="46" rx="1.75" fill="#475569"/>
 <rect x="56" y="271" width="26" height="26" rx="7" fill="#f1f5f9"/>
 <g transform="translate(60,275)" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15h10a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 5 8.5 3.25 3.25 0 0 0 5 15z"/></g>
 <text x="92" y="289" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Microsoft Azure</text>
-<text x="92" y="309" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Activity Log · Storage logs</text>
+<text x="92" y="309" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Live via Event Hubs · or file export</text>
 <g filter="url(#shadow)"><rect x="40" y="338" width="250" height="66" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
 <rect x="40" y="348" width="3.5" height="46" rx="1.75" fill="#475569"/>
 <rect x="56" y="351" width="26" height="26" rx="7" fill="#f1f5f9"/>
 <g transform="translate(60,355)" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15h10a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 5 8.5 3.25 3.25 0 0 0 5 15z"/></g>
 <text x="92" y="369" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Google Cloud</text>
-<text x="92" y="389" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Cloud Audit Logs</text>
+<text x="92" y="389" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Live via Pub/Sub · or file export</text>
 <g filter="url(#shadow)"><rect x="40" y="418" width="250" height="66" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
 <rect x="40" y="428" width="3.5" height="46" rx="1.75" fill="#475569"/>
 <rect x="56" y="431" width="26" height="26" rx="7" fill="#f1f5f9"/>
-<g transform="translate(60,435)" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15h10a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 5 8.5 3.25 3.25 0 0 0 5 15z"/></g>
+<g transform="translate(60,435)" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h6l4 4v12H5z"/><path d="M11 2v4h4"/></g>
 <text x="92" y="449" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">OCSF API Activity</text>
 <text x="92" y="469" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Amazon Security Lake · SIEM</text>
 <g filter="url(#shadow)"><rect x="40" y="498" width="250" height="66" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
@@ -65,40 +65,44 @@
 <g transform="translate(60,675)" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2l6 2.5v4.7c0 3.7-2.6 6.6-6 7.8-3.4-1.2-6-4.1-6-7.8V4.5z"/></g>
 <text x="92" y="689" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Permission policy</text>
 <text x="92" y="709" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Permitted actions · approval rules</text>
-<g filter="url(#shadow)"><rect x="350" y="178" width="250" height="226" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
-<rect x="350" y="188" width="3.5" height="206" rx="1.75" fill="#0f766e"/>
+<g filter="url(#shadow)"><rect x="350" y="178" width="250" height="128" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
+<rect x="350" y="188" width="3.5" height="108" rx="1.75" fill="#0f766e"/>
 <rect x="366" y="191" width="26" height="26" rx="7" fill="#ecfdf8"/>
-<g transform="translate(370,195)" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2v4M13 2v4M5 6h10v3a5 5 0 0 1-10 0z"/><path d="M10 14v4"/></g>
-<text x="402" y="209" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Provider adapters</text>
-<text x="368" y="236" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Deterministic indicator rules</text>
-<text x="368" y="255" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Original event kept in evidence</text>
-<text x="368" y="274" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Settings recorded in audit trail</text>
-<rect x="368" y="300" width="40.7" height="22" rx="11" fill="#ecfdf8" stroke="#0f766e" stroke-opacity=".35"/>
-<text x="388.35" y="315" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle" letter-spacing="0">aws</text>
-<rect x="416.7" y="300" width="54.5" height="22" rx="11" fill="#ecfdf8" stroke="#0f766e" stroke-opacity=".35"/>
-<text x="443.95" y="315" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle" letter-spacing="0">azure</text>
-<rect x="479.2" y="300" width="40.7" height="22" rx="11" fill="#ecfdf8" stroke="#0f766e" stroke-opacity=".35"/>
-<text x="499.55" y="315" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle" letter-spacing="0">gcp</text>
-<rect x="527.9" y="300" width="47.6" height="22" rx="11" fill="#ecfdf8" stroke="#0f766e" stroke-opacity=".35"/>
-<text x="551.6999999999999" y="315" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle" letter-spacing="0">ocsf</text>
-<text x="368" y="352" font-family="'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">convert CLI: preview offline</text>
-<text x="368" y="375" font-family="'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace" font-size="12" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">→ normalized JSONL</text>
-<g filter="url(#shadow)"><rect x="350" y="424" width="250" height="176" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
-<rect x="350" y="434" width="3.5" height="156" rx="1.75" fill="#0f766e"/>
-<rect x="366" y="437" width="26" height="26" rx="7" fill="#ecfdf8"/>
-<g transform="translate(370,441)" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14l-5.5 6.5V16l-3 1.5v-7z"/></g>
-<text x="402" y="455" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Import &amp; validation</text>
-<text x="368" y="482" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Strict JSON (no duplicate keys, NaN)</text>
-<text x="368" y="501" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Size limits: 16 MiB · 10,000 records</text>
-<text x="368" y="520" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Conflicting event IDs rejected</text>
-<text x="368" y="539" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Default-deny without a policy</text>
-<g filter="url(#shadow)"><rect x="350" y="620" width="250" height="112" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
-<rect x="350" y="630" width="3.5" height="92" rx="1.75" fill="#0f766e"/>
-<rect x="366" y="633" width="26" height="26" rx="7" fill="#ecfdf8"/>
-<g transform="translate(370,637)" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h10M7 10h10M7 15h10"/><path d="M3 5h.01M3 10h.01M3 15h.01"/></g>
-<text x="402" y="651" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Incident grouping</text>
-<text x="368" y="678" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">One incident per</text>
-<text x="368" y="697" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">tenant · principal · resource</text>
+<g transform="translate(370,195)" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 0 1-12.2 4.6M3 10a7 7 0 0 1 12.2-4.6"/><path d="M15.5 2v3.5H12M4.5 18v-3.5H8"/></g>
+<text x="402" y="209" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Live connectors</text>
+<text x="368" y="236" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">SQS · Event Hubs · Pub/Sub</text>
+<text x="368" y="255" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Ack or checkpoint after storage</text>
+<text x="368" y="274" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Scheduler + connections CLI</text>
+<g filter="url(#shadow)"><rect x="350" y="322" width="250" height="128" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
+<rect x="350" y="332" width="3.5" height="108" rx="1.75" fill="#0f766e"/>
+<rect x="366" y="335" width="26" height="26" rx="7" fill="#ecfdf8"/>
+<g transform="translate(370,339)" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2v4M13 2v4M5 6h10v3a5 5 0 0 1-10 0z"/><path d="M10 14v4"/></g>
+<text x="402" y="353" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Provider adapters</text>
+<text x="368" y="380" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Deterministic indicator rules</text>
+<text x="368" y="399" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Original event kept in evidence</text>
+<rect x="368" y="412" width="40.7" height="22" rx="11" fill="#ecfdf8" stroke="#0f766e" stroke-opacity=".35"/>
+<text x="388.35" y="427" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle" letter-spacing="0">aws</text>
+<rect x="416.7" y="412" width="54.5" height="22" rx="11" fill="#ecfdf8" stroke="#0f766e" stroke-opacity=".35"/>
+<text x="443.95" y="427" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle" letter-spacing="0">azure</text>
+<rect x="479.2" y="412" width="40.7" height="22" rx="11" fill="#ecfdf8" stroke="#0f766e" stroke-opacity=".35"/>
+<text x="499.55" y="427" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle" letter-spacing="0">gcp</text>
+<rect x="527.9" y="412" width="47.6" height="22" rx="11" fill="#ecfdf8" stroke="#0f766e" stroke-opacity=".35"/>
+<text x="551.6999999999999" y="427" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle" letter-spacing="0">ocsf</text>
+<g filter="url(#shadow)"><rect x="350" y="466" width="250" height="136" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
+<rect x="350" y="476" width="3.5" height="116" rx="1.75" fill="#0f766e"/>
+<rect x="366" y="479" width="26" height="26" rx="7" fill="#ecfdf8"/>
+<g transform="translate(370,483)" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14l-5.5 6.5V16l-3 1.5v-7z"/></g>
+<text x="402" y="497" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Import &amp; validation</text>
+<text x="368" y="524" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Strict JSON · size limits</text>
+<text x="368" y="543" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Conflicting event IDs rejected</text>
+<text x="368" y="562" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Default-deny without a policy</text>
+<g filter="url(#shadow)"><rect x="350" y="618" width="250" height="114" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
+<rect x="350" y="628" width="3.5" height="94" rx="1.75" fill="#0f766e"/>
+<rect x="366" y="631" width="26" height="26" rx="7" fill="#ecfdf8"/>
+<g transform="translate(370,635)" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h10M7 10h10M7 15h10"/><path d="M3 5h.01M3 10h.01M3 15h.01"/></g>
+<text x="402" y="649" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Incident grouping</text>
+<text x="368" y="676" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">tenant · principal · resource</text>
+<text x="368" y="695" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">Open incidents extended in window</text>
 <g filter="url(#shadow)"><rect x="650" y="178" width="300" height="122" rx="10" fill="#ffffff" stroke="#dbe3ee"/></g>
 <rect x="650" y="188" width="3.5" height="102" rx="1.75" fill="#1d4ed8"/>
 <rect x="666" y="191" width="26" height="26" rx="7" fill="#eef4ff"/>
@@ -228,14 +232,15 @@
 <text x="1382" y="655" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="14.5" font-weight="650" fill="#0f172a" text-anchor="start" letter-spacing="0">Offline verifier</text>
 <text x="1348" y="682" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">verify-export</text>
 <text x="1348" y="701" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" letter-spacing="0">against a trusted public key</text>
-<path d="M290 211H316V280H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M290 291H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M290 371H316V300H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M290 451H316V320H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M290 611H316V340H346" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
-<path d="M290 531H320V512H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M475 404V420" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M475 600V616" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M290 211H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M290 291H316V245H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M290 371H322V270H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M290 451H322V380H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M290 611H310V400H346" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+<path d="M290 531H316V520H346" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M475 306V318" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M475 450V462" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M475 602V614" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
 <path d="M290 691H330V740H630V560H646" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
 <path d="M600 676H624V239H646" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
 <path d="M800 300V312" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
@@ -255,22 +260,22 @@
 <rect x="330" y="812" width="166.5" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
 <circle cx="344" cy="827" r="3.5" fill="#4ade80"/>
 <text x="422.25" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Loopback-only binding</text>
-<rect x="504.5" y="812" width="153.5" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
+<rect x="504.5" y="812" width="166.5" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
 <circle cx="518.5" cy="827" r="3.5" fill="#4ade80"/>
-<text x="590.25" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Request token &amp; CSP</text>
-<rect x="666.0" y="812" width="147.0" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
-<circle cx="680.0" cy="827" r="3.5" fill="#4ade80"/>
-<text x="748.5" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Ed25519 signatures</text>
-<rect x="821.0" y="812" width="186.0" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
-<circle cx="835.0" cy="827" r="3.5" fill="#4ade80"/>
-<text x="923.0" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Hash-chained audit trail</text>
-<rect x="1015.0" y="812" width="166.5" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
-<circle cx="1029.0" cy="827" r="3.5" fill="#4ade80"/>
-<text x="1107.25" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Append-only revisions</text>
-<rect x="1189.5" y="812" width="153.5" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
-<circle cx="1203.5" cy="827" r="3.5" fill="#4ade80"/>
-<text x="1275.25" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Default-deny policy</text>
-<rect x="1351.0" y="812" width="160.0" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
-<circle cx="1365.0" cy="827" r="3.5" fill="#4ade80"/>
-<text x="1440.0" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Offline verification</text>
+<text x="596.75" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">No stored credentials</text>
+<rect x="679.0" y="812" width="147.0" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
+<circle cx="693.0" cy="827" r="3.5" fill="#4ade80"/>
+<text x="761.5" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Ed25519 signatures</text>
+<rect x="834.0" y="812" width="186.0" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
+<circle cx="848.0" cy="827" r="3.5" fill="#4ade80"/>
+<text x="936.0" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Hash-chained audit trail</text>
+<rect x="1028.0" y="812" width="166.5" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
+<circle cx="1042.0" cy="827" r="3.5" fill="#4ade80"/>
+<text x="1120.25" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Append-only revisions</text>
+<rect x="1202.5" y="812" width="153.5" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
+<circle cx="1216.5" cy="827" r="3.5" fill="#4ade80"/>
+<text x="1288.25" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Default-deny policy</text>
+<rect x="1364.0" y="812" width="160.0" height="30" rx="15" fill="#13223d" stroke="#2c4a7c"/>
+<circle cx="1378.0" cy="827" r="3.5" fill="#4ade80"/>
+<text x="1453.0" y="831.5" font-family="'Segoe UI', Inter, system-ui, -apple-system, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0" text-anchor="middle" letter-spacing="0">Offline verification</text>
 </svg>

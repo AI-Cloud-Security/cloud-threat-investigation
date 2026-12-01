@@ -1,2 +1,2 @@
 """Cloud Threat Investigation: explainable, signed evidence for cloud security decisions."""
-__version__ = '0.3.0'
+__version__ = '0.4.0'

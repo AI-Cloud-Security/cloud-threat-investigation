@@ -17,6 +17,8 @@ def main() -> None:
                         help='Bind address. Keep the loopback default unless running inside a container.')
     parser.add_argument('--allowed-host', action='append', default=[], metavar='HOST:PORT',
                         help='Additional Host header value to accept, e.g. localhost:9000 for a remapped container port')
+    parser.add_argument('--no-connectors', action='store_true',
+                        help='Do not run scheduled syncs for live cloud connections')
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
     try:
@@ -29,7 +31,9 @@ def main() -> None:
     url = f'http://127.0.0.1:{server.server_port}'
     print(f'Workspace: {args.workspace.resolve()}', flush=True)
     print(f'Open {url} (Ctrl+C to stop)', flush=True)
-    print('Import normalized security records in the browser to begin an investigation.', flush=True)
+    print('Import records or add a live cloud connection in the browser to begin.', flush=True)
+    if not args.no_connectors:
+        server.connections.start()
     if not args.no_browser:
         webbrowser.open(url)
     try:
@@ -37,6 +41,7 @@ def main() -> None:
     except KeyboardInterrupt:
         print('\nInvestigation service stopped. Your cases remain in the workspace.')
     finally:
+        server.connections.stop()
         server.server_close()
 
 

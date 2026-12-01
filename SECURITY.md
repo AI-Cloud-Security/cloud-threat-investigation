@@ -6,6 +6,8 @@ Run on a trusted local workstation. The HTTP service binds to 127.0.0.1 and reje
 
 The container image binds to all interfaces inside the container so that the published port is reachable. Publish it to loopback on the host only (`-p 127.0.0.1:8765:8765`). `--allowed-host` adds exact Host header values; it does not add authentication. Starting with a non-loopback `--host` prints a warning.
 
+Live connections never store credentials. They use provider-native credential chains (AWS profiles, SSO or roles; Microsoft Entra ID or a connection string read from a named environment variable; Google application default credentials). Grant read-only permissions scoped to the queue, event hub or subscription, as documented in the integration guide. Connection settings are kept in `workspace/connections.sqlite3` and contain only resource identifiers. When connections are configured, the workspace makes outbound HTTPS requests to the provider APIs; it still accepts inbound requests only on loopback.
+
 Provider adapters parse untrusted exports with the same size and record limits as normalized imports, and reject malformed events with the event index. Original provider events are retained in evidence and exports; treat them as sensitive.
 
 The API uses a random per-process browser request token, same-origin validation, bounded JSON requests, explicit routes and parameterized SQL. Static assets are allowlisted. Responses include no-store, content security policy, anti-framing, no-sniff and no-referrer headers. These controls do not protect a compromised workstation or stop another authorized local process from using the API.

@@ -1,6 +1,7 @@
 """Loopback HTTP application for the complete investigation workflow."""
 import base64
 import csv
+import importlib.util
 import io
 import json
 import logging
@@ -11,6 +12,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from cloud_threat import __version__
+from cloud_threat.connectors import ConnectionRegistry, ConnectorError, ConnectorService, SyncInProgress
+from cloud_threat.connectors.registry import PROVIDER_NAMES
 from cloud_threat.core.validation import parse_record
 from cloud_threat.workflow.crypto import fingerprint
 from cloud_threat.workflow.exports import export_archive
@@ -22,8 +25,18 @@ MAX_BODY_BYTES = 24 * 1024 * 1024
 PROVIDER_SAMPLES = ('cloudtrail', 'azure', 'gcp')
 
 
+SDK_MODULES = {'aws': 'boto3', 'azure': 'azure.eventhub', 'gcp': 'google.cloud.pubsub_v1'}
+
+
+def sdk_installed(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except ModuleNotFoundError:
+        return False
+
+
 def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0.0.1',
-                     allowed_hosts: tuple[str, ...] = ()) -> ThreadingHTTPServer:
+                     allowed_hosts: tuple[str, ...] = (), client_factories: dict | None = None) -> ThreadingHTTPServer:
     """Create the workspace server.
 
     ``host`` is the bind address (loopback by default). ``allowed_hosts`` adds
@@ -31,6 +44,7 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
     container maps the service to a different published port.
     """
     store = InvestigationStore(workspace)
+    connections = ConnectorService(store, ConnectionRegistry(workspace), client_factories)
     token = secrets.token_urlsafe(32)
     assets = Path(__file__).parent
     routes = {
@@ -72,6 +86,10 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
         def dispatch_error(self, error: Exception) -> None:
             if isinstance(error, NotFoundError):
                 status, message = 404, str(error)
+            elif isinstance(error, SyncInProgress):
+                status, message = 409, str(error)
+            elif isinstance(error, ConnectorError):
+                status, message = 502, str(error)
             elif isinstance(error, ConflictError):
                 status, message = 409, str(error)
             elif isinstance(error, (ValueError, KeyError, TypeError)):
@@ -101,6 +119,9 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
                 elif path == '/api/summary.jsonl':
                     lines = b''.join(json.dumps(row, ensure_ascii=False).encode('utf8') + b'\n' for row in store.summary())
                     self.send_bytes(200, lines, 'application/x-ndjson; charset=utf-8', 'investigation-summary.jsonl')
+                elif path == '/api/connections':
+                    self.send_json(200, {'connections': connections.registry.list(), 'providers': PROVIDER_NAMES,
+                                         'sdk': {name: sdk_installed(module) for name, module in SDK_MODULES.items()}})
                 elif path == '/api/public-key':
                     self.send_bytes(200, store.public_key, 'application/octet-stream', 'trusted-public-key.bin')
                 elif path == '/api/template.csv':
@@ -174,6 +195,21 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
                                                                'included-security-records.jsonl', policy))
                     else:
                         raise ValueError('Unknown sample dataset.')
+                elif path == '/api/connections':
+                    self.send_json(201, connections.registry.save(data.get('connection')))
+                elif match := re.fullmatch(r'/api/connections/([0-9a-f-]{36})(?:/(sync|test|enable|disable|delete))?', path):
+                    connection_id, command = match.groups()
+                    if command is None:
+                        self.send_json(200, connections.registry.save(data.get('connection'), connection_id))
+                    elif command == 'sync':
+                        self.send_json(200, connections.sync(connection_id))
+                    elif command == 'test':
+                        self.send_json(200, {'message': connections.test(connection_id)})
+                    elif command in ('enable', 'disable'):
+                        self.send_json(200, connections.registry.set_enabled(connection_id, command == 'enable'))
+                    else:
+                        connections.registry.delete(connection_id)
+                        self.send_json(200, {'deleted': connection_id})
                 elif match := re.fullmatch(r'/api/cases/([0-9a-f-]{36})/(assessment|note|evidence|preview|approve|execution|close)', path):
                     case_id, command = match.groups()
                     common = (case_id, data.get('version'), actor)
@@ -203,4 +239,5 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
     server.store = store
+    server.connections = connections
     return server

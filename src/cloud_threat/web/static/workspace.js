@@ -1,6 +1,6 @@
 "use strict";
 
-const state = { cases: [], current: null, selected: null, tab: "overview", preview: null };
+const state = { cases: [], current: null, selected: null, tab: "overview", preview: null, view: "investigations" };
 const token = document.querySelector('meta[name="workspace-token"]').content;
 const el = (id) => document.getElementById(id);
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -302,6 +302,15 @@ async function submit(form) {
     case "approval-form": await mutate("approve", { preview_id: latestPreview().id, rationale: el("approval-note").value }); break;
     case "execution-form": await mutate("execution", { outcome: el("outcome").value, reference: el("execution-reference").value, note: el("execution-note").value }); break;
     case "closure-form": await mutate("close", { disposition: el("disposition").value, reference: el("closure-reference").value, note: el("closure-note").value }); break;
+    case "connection-form": {
+      const connection = await connectionFromForm();
+      const editing = connectionState.editing;
+      await api(editing ? `/api/connections/${editing.id}` : "/api/connections", { connection });
+      el("connection-dialog").close();
+      message(editing ? "Connection updated." : "Connection saved. Use Test connection to verify access, then Sync now.");
+      await loadConnections();
+      break;
+    }
     default: throw new Error("Unsupported form.");
   }
 }
@@ -331,7 +340,13 @@ document.addEventListener("click", async (event) => {
     else if (action === "dismiss-help") el("help-dialog").close();
     else if (action === "select") { state.tab = "overview"; state.preview = null; await loadCase(target.dataset.id); message(""); }
     else if (action === "tab") { state.tab = target.dataset.tab; renderDetail(); }
-    else if (action === "refresh" || action === "inbox") await refresh();
+    else if (action === "inbox") { showView("investigations"); await refresh(); }
+    else if (action === "refresh") await refresh();
+    else if (action === "connections") { showView("connections"); await loadConnections(); }
+    else if (action === "refresh-connections") await loadConnections();
+    else if (action === "add-connection") openConnectionDialog(null, target.dataset.provider || "aws");
+    else if (action === "dismiss-connection") el("connection-dialog").close();
+    else if (action.endsWith("-connection")) await connectionAction(action, target.dataset.id);
     else if (action === "examples") {
       const result = await api("/api/examples", target.dataset.dataset ? { dataset: target.dataset.dataset } : {});
       el("import-dialog").close(); state.tab = "overview";
@@ -359,3 +374,135 @@ document.addEventListener("keydown", (event) => {
   renderDetail();
   el(`tab-${state.tab}`).focus();
 });
+
+/* ---------- Live connections ---------- */
+
+const connectionState = { items: [], sdk: {}, editing: null, timer: null };
+const providerBadges = { aws: "AWS", azure: "Azure", gcp: "Google Cloud" };
+const connectionStatus = { ok: ["green", "Healthy"], warning: ["amber", "Warnings"], error: ["red", "Error"], never: ["", "Not yet synced"], running: ["blue", "Syncing"] };
+
+function ago(value) {
+  if (!value) return "Never";
+  const seconds = Math.max(0, (Date.now() - new Date(value).getTime()) / 1000);
+  if (seconds < 60) return "Just now";
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
+  return date(value);
+}
+
+function connectionSource(item) {
+  const settings = item.settings;
+  return item.provider === "aws" ? settings.queue_url : item.provider === "azure" ? `${settings.namespace} / ${settings.eventhub}` : settings.subscription;
+}
+
+function showView(view) {
+  state.view = view;
+  const connections = view === "connections";
+  el("investigations-view").hidden = connections;
+  el("connections-view").hidden = !connections;
+  el("nav-investigations").className = `nav${connections ? "" : " selected"}`;
+  el("nav-connections").className = `nav${connections ? " selected" : ""}`;
+  el("crumb-current").textContent = connections ? "Connections" : "Investigations";
+  if (connectionState.timer && typeof clearInterval === "function") { clearInterval(connectionState.timer); connectionState.timer = null; }
+  if (connections && typeof setInterval === "function") connectionState.timer = setInterval(() => { loadConnections().catch(() => {}); }, 15000);
+}
+
+async function loadConnections() {
+  const result = await api("/api/connections");
+  connectionState.items = result.connections;
+  connectionState.sdk = result.sdk;
+  el("connection-count").textContent = result.connections.length;
+  renderConnections();
+}
+
+function renderConnections() {
+  const items = connectionState.items;
+  if (!items.length) {
+    el("connection-list").innerHTML = `<div class="panel empty-state"><div class="empty-icon">${icon("plug")}</div><h2>Connect a cloud log source</h2><p>Stream audit events continuously instead of exporting files. Each connection pulls new events on a schedule, converts them with the built-in adapters and adds them to investigations.</p><div class="provider-options">${[["aws", "AWS CloudTrail", "S3 notifications on an SQS queue"], ["azure", "Microsoft Azure", "Activity and Storage logs via Event Hubs"], ["gcp", "Google Cloud", "Cloud Audit Logs via a Pub/Sub subscription"]].map(([id, title, text]) => `<button class="provider-option" data-action="add-connection" data-provider="${id}"><span class="provider-badge ${id}">${providerBadges[id]}</span><strong>${title}</strong><small>${text}</small></button>`).join("")}</div></div>`;
+    return;
+  }
+  el("connection-list").innerHTML = items.map((item) => {
+    const status = item.enabled ? (connectionStatus[item.state.status] || connectionStatus.never) : ["", "Paused"];
+    const missingSdk = connectionState.sdk[item.provider] === false;
+    const stats = [["Last sync", ago(item.state.last_run_at)], ["Schedule", item.enabled ? `Every ${item.interval_minutes} min` : "Paused"], ["Events imported", item.state.records_imported], ["Incidents created", item.state.cases_created], ["Incidents updated", item.state.cases_updated]];
+    const problem = item.state.last_error ? `<div class="callout ${item.state.status === "error" ? "danger" : "amber"}">${icon("alert")}<div><strong>${item.state.status === "error" ? "Last sync failed" : "Some data was rejected"}</strong><p>${escapeHtml(item.state.last_error)}</p></div></div>` : item.state.last_message ? `<p class="hint">Last result: ${escapeHtml(item.state.last_message)}.</p>` : "";
+    return `<article class="connection-card panel">
+      <header class="connection-head"><span class="provider-badge ${item.provider}">${providerBadges[item.provider]}</span><div class="connection-title"><h2>${escapeHtml(item.name)}</h2><p class="mono" title="${escapeHtml(connectionSource(item))}">${escapeHtml(connectionSource(item))}</p></div><span class="badge ${status[0]}">${status[1]}</span></header>
+      <dl class="connection-stats">${stats.map(([term, value]) => `<div><dt>${term}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
+      ${missingSdk ? `<div class="callout amber">${icon("alert")}<div><strong>Provider SDK not installed</strong><p>Run <code>pip install cloud-threat-investigation[${item.provider}]</code> in the workspace environment, then restart the workspace.</p></div></div>` : ""}
+      ${problem}
+      <div class="actions"><button class="primary" data-action="sync-connection" data-id="${item.id}">${icon("sync")}Sync now</button><button class="secondary" data-action="test-connection" data-id="${item.id}">${icon("check")}Test connection</button><button class="secondary" data-action="edit-connection" data-id="${item.id}">${icon("edit")}Edit</button><button class="secondary" data-action="${item.enabled ? "pause" : "resume"}-connection" data-id="${item.id}">${icon(item.enabled ? "pause" : "play")}${item.enabled ? "Pause" : "Resume"}</button><button class="quiet danger-text" data-action="delete-connection" data-id="${item.id}">${icon("trash")}Delete</button></div>
+    </article>`;
+  }).join("");
+}
+
+function showProviderFields() {
+  const provider = el("conn-provider").value;
+  ["aws", "azure", "gcp"].forEach((name) => { el(`fields-${name}`).hidden = name !== provider; });
+}
+
+function openConnectionDialog(item = null, provider = "aws") {
+  connectionState.editing = item;
+  const settings = item?.settings || {};
+  const adapter = item?.adapter_settings || {};
+  const values = {
+    "conn-name": item?.name || "", "conn-provider": item?.provider || provider,
+    "aws-queue-url": settings.queue_url || "", "aws-region": settings.region || "", "aws-profile": settings.profile || "", "aws-role-arn": settings.role_arn || "", "aws-external-id": settings.external_id || "",
+    "az-namespace": settings.namespace || "", "az-eventhub": settings.eventhub || "", "az-consumer-group": settings.consumer_group || "", "az-start": settings.start || "latest", "az-auth": settings.auth || "entra", "az-env": settings.connection_string_env || "",
+    "gcp-subscription": settings.subscription || "",
+    "conn-regions": (adapter.expected_regions || []).join(", "), "conn-large-read": adapter.large_read_bytes ? Math.round(adapter.large_read_bytes / 1048576) : "",
+    "conn-interval": item?.interval_minutes || "", "conn-window": item?.incident_window_hours || ""
+  };
+  Object.entries(values).forEach(([id, value]) => { el(id).value = value; });
+  el("conn-enabled").checked = item ? item.enabled : true;
+  el("conn-settings-file").value = ""; el("conn-policy-file").value = "";
+  el("connection-title").textContent = item ? "Edit connection" : "Add connection";
+  showProviderFields();
+  el("connection-dialog").showModal();
+}
+
+async function connectionFromForm() {
+  const provider = el("conn-provider").value;
+  const value = (id) => el(id).value.trim();
+  const settings = provider === "aws"
+    ? { queue_url: value("aws-queue-url"), region: value("aws-region"), profile: value("aws-profile"), role_arn: value("aws-role-arn"), external_id: value("aws-external-id") }
+    : provider === "azure"
+      ? { namespace: value("az-namespace"), eventhub: value("az-eventhub"), consumer_group: value("az-consumer-group") || "$Default", start: value("az-start"), auth: value("az-auth"), connection_string_env: value("az-env") }
+      : { subscription: value("gcp-subscription") };
+  const previous = connectionState.editing;
+  let adapterSettings = await jsonFile("conn-settings-file", "Adapter settings");
+  if (!adapterSettings) {
+    adapterSettings = { ...(previous?.adapter_settings || {}) };
+    const regions = value("conn-regions").split(",").map((region) => region.trim()).filter(Boolean);
+    if (regions.length) adapterSettings.expected_regions = regions; else delete adapterSettings.expected_regions;
+    const megabytes = Number(value("conn-large-read"));
+    if (megabytes > 0) adapterSettings.large_read_bytes = Math.round(megabytes * 1048576); else delete adapterSettings.large_read_bytes;
+  }
+  const policy = (await policyData("conn-policy-file")) || previous?.policy || null;
+  return { name: value("conn-name"), provider, settings, enabled: el("conn-enabled").checked,
+    interval_minutes: value("conn-interval") || null, incident_window_hours: value("conn-window") || null,
+    max_items: previous?.max_items || null, adapter_settings: Object.keys(adapterSettings).length ? adapterSettings : null, policy };
+}
+
+async function connectionAction(action, id) {
+  const item = connectionState.items.find((entry) => entry.id === id);
+  if (action === "edit-connection") return openConnectionDialog(item);
+  if (action === "delete-connection") {
+    if (typeof confirm === "function" && !confirm(`Delete the connection "${item ? item.name : ""}"? Investigations it created are kept.`)) return;
+    await api(`/api/connections/${id}/delete`, {});
+    message("Connection deleted. Investigations it created are kept.");
+  } else if (action === "test-connection") {
+    message((await api(`/api/connections/${id}/test`, {})).message);
+  } else if (action === "sync-connection") {
+    const result = await api(`/api/connections/${id}/sync`, {});
+    message(`Sync complete: ${plural(result.records, "event")} imported, ${plural(result.created, "incident")} created, ${result.updated} updated.${result.rejected.length ? ` ${plural(result.rejected.length, "payload")} rejected; see the connection for details.` : ""}`);
+    await refresh(state.selected).catch(() => {});
+  } else {
+    await api(`/api/connections/${id}/${action === "pause-connection" ? "disable" : "enable"}`, {});
+    message(action === "pause-connection" ? "Scheduled sync paused." : "Scheduled sync resumed.");
+  }
+  await loadConnections();
+}
+
+el("conn-provider").addEventListener("change", showProviderFields);
+loadConnections().catch(() => {});

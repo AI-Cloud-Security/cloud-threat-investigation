@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0
+
+### Live connections
+- Connector framework with at-least-once delivery: payloads are converted and stored before they are acknowledged or checkpointed; re-delivery is idempotent.
+- AWS connector: CloudTrail files announced by S3 event notifications (direct, via SNS, CloudTrail SNS or EventBridge) on Amazon SQS; gzip handling with bounded decompression; digest and test events skipped; optional profile and role assumption with external ID.
+- Azure connector: Azure Monitor resource logs from Event Hubs with per-partition sequence-number checkpoints; Microsoft Entra ID or a connection string from an environment variable; start from new or retained events.
+- Google Cloud connector: Cloud Audit Log entries from a Pub/Sub pull subscription, acknowledged after storage.
+- Streamed events extend an open or awaiting-evidence incident within a configurable window; assessed incidents are never reset. Connection name, provider, source and payload references are recorded in the signed audit trail.
+- Connections page: add, edit, test, sync now, pause/resume and delete; health, last sync, totals and rejected payloads; provider setup guidance and SDK checks.
+- Background scheduler (disable with `--no-connectors`) and `connections` CLI (`cloud-threat-connections`) for headless syncs.
+- Optional extras `[aws]`, `[azure]`, `[gcp]` and `[connectors]`; the container image includes all connectors.
+- Tests with mocked services for all providers, plus an end-to-end test of the real boto3 client against moto; a CI job runs them with the SDKs installed.
+
+### Fixes
+- The desktop sidebar background no longer shows behind content on narrow screens.
+
 ## 0.3.0
 
 ### Integration

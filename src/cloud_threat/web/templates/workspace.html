@@ -27,6 +27,12 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
   <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to investigations</a>
@@ -38,7 +44,8 @@
     </a>
     <div class="sidebar-label">Workspace</div>
     <nav>
-      <button class="nav selected" data-action="inbox"><svg class="icon"><use href="#i-inbox"></use></svg><span class="nav-text">Investigations</span><span id="case-count" class="count">0</span></button>
+      <button class="nav selected" id="nav-investigations" data-action="inbox"><svg class="icon"><use href="#i-inbox"></use></svg><span class="nav-text">Investigations</span><span id="case-count" class="count">0</span></button>
+      <button class="nav" id="nav-connections" data-action="connections"><svg class="icon"><use href="#i-plug"></use></svg><span class="nav-text">Connections</span><span id="connection-count" class="count">0</span></button>
       <button class="nav" data-action="import"><svg class="icon"><use href="#i-upload"></use></svg><span class="nav-text">Import security records</span></button>
       <button class="nav" data-action="help"><svg class="icon"><use href="#i-book"></use></svg><span class="nav-text">Workflow guide</span></button>
     </nav>
@@ -52,7 +59,7 @@
   </aside>
   <div class="content">
     <header class="topbar">
-      <div class="crumbs"><span>Security operations</span><span aria-hidden="true">/</span><strong>Investigations</strong></div>
+      <div class="crumbs"><span>Security operations</span><span aria-hidden="true">/</span><strong id="crumb-current">Investigations</strong></div>
       <div class="profile">
         <span class="env-pill"><svg class="icon"><use href="#i-database"></use></svg>Local workspace</span>
         <label for="analyst" class="sr-only">Local analyst name</label>
@@ -61,6 +68,7 @@
     </header>
     <main id="main">
       <div id="message" role="status" aria-live="polite" hidden></div>
+      <div id="investigations-view">
       <section class="page-heading">
         <div><h1>Investigations</h1><p>Triage cloud activity, record analyst decisions and export signed, independently verifiable evidence.</p></div>
         <div class="heading-actions"><button class="secondary" data-action="help"><svg class="icon"><use href="#i-book"></use></svg>Workflow guide</button><button class="primary" data-action="import"><svg class="icon"><use href="#i-upload"></use></svg>Import records</button></div>
@@ -80,6 +88,14 @@
           <div id="case-list"></div>
         </section>
         <section id="case-detail" class="detail panel" aria-label="Selected investigation"></section>
+      </div>
+      </div>
+      <div id="connections-view" hidden>
+        <section class="page-heading">
+          <div><h1>Connections</h1><p>Stream audit logs directly from AWS, Microsoft Azure and Google Cloud. New events are converted, scored and added to investigations automatically.</p></div>
+          <div class="heading-actions"><button class="secondary" data-action="refresh-connections"><svg class="icon"><use href="#i-refresh"></use></svg>Refresh</button><button class="primary" data-action="add-connection"><svg class="icon"><use href="#i-plug"></use></svg>Add connection</button></div>
+        </section>
+        <div id="connection-list" class="connection-list"></div>
       </div>
     </main>
   </div>
@@ -101,6 +117,58 @@
     <button class="primary block" type="submit"><svg class="icon"><use href="#i-upload"></use></svg>Import records</button>
   </form>
   <div class="example-section"><div><h3>Explore with sample data</h3><p>Load synthetic incidents with a matching permission policy. Provider samples are converted by the built-in adapters.</p></div><div class="example-actions"><button class="secondary" data-action="examples">Normalized sample</button><button class="secondary" data-action="examples" data-dataset="cloudtrail">AWS CloudTrail</button><button class="secondary" data-action="examples" data-dataset="azure">Microsoft Azure</button><button class="secondary" data-action="examples" data-dataset="gcp">Google Cloud</button></div></div>
+</dialog>
+<dialog id="connection-dialog" class="wide" aria-labelledby="connection-title">
+  <div class="dialog-heading"><div class="eyebrow">Live connection</div><button class="icon-button" data-action="dismiss-connection" aria-label="Close" title="Close"><svg class="icon"><use href="#i-close"></use></svg></button></div>
+  <h2 id="connection-title">Add connection</h2><p>Credentials are never stored. The workspace uses your cloud provider's standard sign-in: AWS profiles or roles, Microsoft Entra ID, or Google application default credentials.</p>
+  <form id="connection-form">
+    <div class="form-grid">
+      <div><label for="conn-name">Connection name</label><input id="conn-name" maxlength="80" required placeholder="For example, Production CloudTrail"></div>
+      <div><label for="conn-provider">Provider</label><select id="conn-provider"><option value="aws">AWS CloudTrail (S3 + SQS)</option><option value="azure">Azure Monitor (Event Hubs)</option><option value="gcp">Google Cloud Audit Logs (Pub/Sub)</option></select></div>
+    </div>
+    <fieldset id="fields-aws" class="provider-fields">
+      <legend>AWS</legend>
+      <div class="form-grid">
+        <div class="span-2"><label for="aws-queue-url">SQS queue URL</label><input id="aws-queue-url" placeholder="https://sqs.us-east-1.amazonaws.com/111122223333/cloudtrail-events"></div>
+        <div><label for="aws-region">Region</label><input id="aws-region" placeholder="us-east-1"></div>
+        <div><label for="aws-profile">AWS profile <span class="optional">optional</span></label><input id="aws-profile" placeholder="Default credential chain"></div>
+        <div><label for="aws-role-arn">Role to assume <span class="optional">optional</span></label><input id="aws-role-arn" placeholder="arn:aws:iam::111122223333:role/LogReader"></div>
+        <div><label for="aws-external-id">External ID <span class="optional">optional</span></label><input id="aws-external-id"></div>
+      </div>
+      <p class="hint">Required permissions: <code>sqs:ReceiveMessage</code>, <code>sqs:DeleteMessage</code>, <code>sqs:GetQueueAttributes</code> on the queue and <code>s3:GetObject</code> on the trail bucket (plus <code>kms:Decrypt</code> if the trail is encrypted).</p>
+    </fieldset>
+    <fieldset id="fields-azure" class="provider-fields" hidden>
+      <legend>Microsoft Azure</legend>
+      <div class="form-grid">
+        <div><label for="az-namespace">Event Hubs namespace</label><input id="az-namespace" placeholder="contoso-logs.servicebus.windows.net"></div>
+        <div><label for="az-eventhub">Event hub</label><input id="az-eventhub" placeholder="insights-activity-logs"></div>
+        <div><label for="az-consumer-group">Consumer group</label><input id="az-consumer-group" placeholder="$Default"></div>
+        <div><label for="az-start">First sync starts from</label><select id="az-start"><option value="latest">New events only</option><option value="earliest">All retained events</option></select></div>
+        <div><label for="az-auth">Authentication</label><select id="az-auth"><option value="entra">Microsoft Entra ID (recommended)</option><option value="connection_string">Connection string in environment variable</option></select></div>
+        <div><label for="az-env">Environment variable <span class="optional">connection string only</span></label><input id="az-env" placeholder="EVENTHUB_CONNECTION_STRING"></div>
+      </div>
+      <p class="hint">Assign the <strong>Azure Event Hubs Data Receiver</strong> role to the signed-in identity, managed identity or service principal. Use a dedicated consumer group for this workspace.</p>
+    </fieldset>
+    <fieldset id="fields-gcp" class="provider-fields" hidden>
+      <legend>Google Cloud</legend>
+      <div><label for="gcp-subscription">Pub/Sub subscription</label><input id="gcp-subscription" placeholder="projects/acme-security/subscriptions/audit-logs-pull"></div>
+      <p class="hint">Grant <strong>Pub/Sub Subscriber</strong> (<code>roles/pubsub.subscriber</code>) on the subscription. Credentials come from <code>gcloud auth application-default login</code>, <code>GOOGLE_APPLICATION_CREDENTIALS</code> or workload identity.</p>
+    </fieldset>
+    <fieldset class="provider-fields">
+      <legend>Detection and schedule</legend>
+      <div class="form-grid">
+        <div><label for="conn-regions">Expected regions <span class="optional">comma-separated</span></label><input id="conn-regions" placeholder="us-east-1, eastus, us-central1"></div>
+        <div><label for="conn-large-read">Large read threshold (MiB)</label><input id="conn-large-read" type="number" min="1" placeholder="100"></div>
+        <div><label for="conn-interval">Sync every (minutes)</label><input id="conn-interval" type="number" min="1" max="1440" placeholder="5"></div>
+        <div><label for="conn-window">Incident window (hours)</label><input id="conn-window" type="number" min="1" max="720" placeholder="24"></div>
+        <div><label for="conn-settings-file">Adapter settings file <span class="optional">optional · overrides the fields above</span></label><input id="conn-settings-file" type="file" accept=".json"></div>
+        <div><label for="conn-policy-file">Permission policy <span class="optional">optional · JSON</span></label><input id="conn-policy-file" type="file" accept=".json"></div>
+      </div>
+      <label class="checkbox"><input id="conn-enabled" type="checkbox" checked> Sync automatically on schedule</label>
+      <p class="hint">New events for an incident that is still open or awaiting evidence, within the incident window, are added as a new evidence revision. Incidents that have already been assessed are never reset; a new incident is opened instead.</p>
+    </fieldset>
+    <div class="actions"><button class="primary" type="submit"><svg class="icon"><use href="#i-check"></use></svg>Save connection</button><button class="secondary" type="button" data-action="dismiss-connection">Cancel</button></div>
+  </form>
 </dialog>
 <dialog id="help-dialog" aria-labelledby="help-title"><div class="dialog-heading"><div class="eyebrow">Workflow guide</div><button class="icon-button" data-action="dismiss-help" aria-label="Close guide" title="Close"><svg class="icon"><use href="#i-close"></use></svg></button></div><h2 id="help-title">Investigation workflow</h2><ol class="guide-list"><li><strong>Import.</strong> Upload normalized records or a provider log export, with an optional permission policy.</li><li><strong>Triage.</strong> Select an incident and review its risk score, score breakdown, ATT&amp;CK context and event timeline.</li><li><strong>Assess.</strong> Record a conclusion (expected activity, more evidence required or suspected threat) with a rationale.</li><li><strong>Respond.</strong> Preview a response permitted by the policy, record approval, apply the change through your change process and record the outcome.</li><li><strong>Close and export.</strong> Close as expected, resolved or escalated, then export the signed investigation archive.</li></ol><p class="hint">Scores come from a transparent, configured profile rather than a trained model. Evidence is signed with a local software key. Analyst names and change outcomes are self-asserted. This application never changes cloud resources.</p></dialog>
 </body>

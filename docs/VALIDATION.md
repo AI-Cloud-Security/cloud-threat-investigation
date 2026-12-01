@@ -1,5 +1,19 @@
 # Local validation record
 
+## 0.4.0
+
+Checked on Windows 11 with Python 3.13 and cryptography 50.0.2. These are local results, not results from the configured remote CI matrix.
+
+| Check | Result |
+|---|---|
+| `python run.py test` | 137 tests passed, 1 skipped (the moto test, which needs boto3) |
+| Connector tests with provider SDKs | 28 passed with boto3 1.44, moto 5.2, azure-eventhub 5.15, azure-identity 1.27 and google-cloud-pubsub 2.44, including the real boto3 client against moto S3 and SQS |
+| `python run.py check`, repository checks, `compileall` | Passed |
+| Wheel | Built; metadata declares the `aws`, `azure`, `gcp` and `connectors` extras and packages the connectors |
+| Browser (Microsoft Edge via Playwright) | Connections page: add, edit, test, pause, sync for AWS, Azure and Google Cloud against mocked services (11 incidents); SDK-missing guidance; light/dark themes; 390 px width without horizontal scrolling. Earlier investigation flows re-run without page errors |
+| Live cloud accounts | Not exercised; connectors were tested against mocked services and moto |
+| `node scripts/ui_checks.mjs`, container image | Not run locally (Node.js and Docker not installed); both run in CI |
+
 ## 0.3.0
 
 Checked on Windows 11 with Python 3.13 and cryptography 50.0.2. These are local results, not results from the configured remote CI matrix.

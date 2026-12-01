@@ -30,6 +30,11 @@ def main():
         from cloud_threat.adapters.cli import main as convert_main
         convert_main()
         return
+    if command == 'connections':
+        sys.argv = ['connections'] + sys.argv[2:]
+        from cloud_threat.connectors.cli import main as connections_main
+        connections_main()
+        return
     if command == 'explain':
         sys.argv = ['explain'] + sys.argv[2:]
         from cloud_threat.core.attribution import main as explain_main

@@ -6,7 +6,7 @@ import json
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -155,7 +155,7 @@ class InvestigationStore:
 
     def import_records(self, content: bytes, format_name: str, actor: str,
                        filename: str, policy: dict | None = None,
-                       adapter_settings: dict | None = None) -> dict:
+                       adapter_settings: dict | None = None, source: dict | None = None) -> dict:
         actor = required_text(actor, 'Analyst name', 100)
         filename = required_text(filename, 'Filename', 250)
         groups = group_records(read_records(content, format_name, adapter_settings))
@@ -191,9 +191,61 @@ class InvestigationStore:
                 self._audit(db, case_id, state, actor, 'imported', {
                     'filename': filename, 'source_file_sha256': hashlib.sha256(content).hexdigest(),
                     'source_format': format_name, 'adapter_settings': adapter_settings,
-                    'records': len(records), 'policy_supplied': policy is not None})
+                    'records': len(records), 'policy_supplied': policy is not None,
+                    **({'source': source} if source else {})})
                 ids.append(case_id)
         return {'case_ids': ids, 'created': len(ids) - reused, 'reused': reused}
+
+    APPENDABLE = ('open', 'needs_evidence')
+
+    def ingest(self, records: list[bytes], actor: str, source: dict, policy: dict | None = None,
+               window_hours: int = 24) -> dict:
+        """Store streamed records: extend a recent unassessed incident or open a new one.
+
+        Events for an incident that is still open or awaiting evidence, and was
+        created within ``window_hours``, become a new evidence revision. Incidents
+        that an analyst has already assessed are never reset by streamed data;
+        a new incident is opened instead. Re-delivered events are idempotent.
+        """
+        actor = required_text(actor, 'Connector name', 100)
+        groups = group_records(records)
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+        summary = {'created': 0, 'updated': 0, 'unchanged': 0, 'case_ids': []}
+        for (tenant, principal, resource), items in groups.items():
+            content = b'\n'.join(items) + b'\n'
+            target = self._appendable_case(tenant, principal, resource, cutoff)
+            if target is not None:
+                known = self._event_bytes(target['id'])
+                if all(known.get(normalize(item)['event_id']) == item for item in items):
+                    summary['unchanged'] += 1
+                    summary['case_ids'].append(target['id'])
+                    continue
+                self.add_evidence(target['id'], target['version'], actor, content, 'jsonl', None,
+                                  f"New events received from {source.get('connection', 'a connector')}.", source=source)
+                summary['updated'] += 1
+                summary['case_ids'].append(target['id'])
+                continue
+            selected = policy if policy is not None and policy.get('tenant') == tenant else None
+            result = self.import_records(content, 'jsonl', actor, source.get('reference', 'connector'), selected, source=source)
+            summary['created'] += result['created']
+            summary['unchanged'] += result['reused']
+            summary['case_ids'].extend(result['case_ids'])
+        return summary
+
+    def _appendable_case(self, tenant: str, principal: str, resource: str, cutoff: datetime) -> dict | None:
+        with self.transaction() as db:
+            rows = db.execute('SELECT id FROM cases WHERE tenant=? AND principal=? AND resource=? ORDER BY rowid DESC',
+                              (tenant, principal, resource)).fetchall()
+            for row in rows:
+                state = self._load(db, row['id'])[0]
+                if state['status'] in self.APPENDABLE and datetime.fromisoformat(state['created_at']) >= cutoff:
+                    return state
+        return None
+
+    def _event_bytes(self, case_id: str) -> dict[str, bytes]:
+        with self.transaction() as db:
+            return {row['event_id']: bytes(row['raw']) for row in db.execute(
+                'SELECT event_id, raw FROM observations WHERE case_id=?', (case_id,))}
 
     def list_cases(self) -> list[dict]:
         with self.transaction() as db:
@@ -289,7 +341,7 @@ class InvestigationStore:
 
     def add_evidence(self, case_id: str, expected: int, actor: str, content: bytes | None,
                      format_name: str, policy: dict | None, reason: str,
-                     adapter_settings: dict | None = None) -> dict:
+                     adapter_settings: dict | None = None, source: dict | None = None) -> dict:
         actor = required_text(actor, 'Analyst name', 100)
         reason = required_text(reason, 'Evidence update reason')
         incoming = read_records(content, format_name, adapter_settings) if content else []
@@ -318,7 +370,8 @@ class InvestigationStore:
             db.execute('INSERT INTO revisions VALUES(?,?,?)', (case_id, state['revision'], canonical(seal(graph, self.key, retention='local-sqlite-append-only-not-WORM')).decode()))
             db.execute('UPDATE cases SET policy=? WHERE id=?', (canonical(selected_policy).decode(), case_id))
             self._commit(db, state, actor, 'evidence_added', {'reason': reason, 'new_records': len(existing) - len(raw),
-                                                           'assessment_reset': True, 'root': graph['root']})
+                                                           'assessment_reset': True, 'root': graph['root'],
+                                                           **({'source': source} if source else {})})
         return self.detail(case_id)
 
     def preview(self, case_id: str, expected: int, actor: str, actions: list[str]) -> dict:

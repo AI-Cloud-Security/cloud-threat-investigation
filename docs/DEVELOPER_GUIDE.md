@@ -2,7 +2,7 @@
 
 ## Scope and setup
 
-Version 0.3.0 implements the complete local analyst journey (import, review, assessment, evidence revision, response preview/approval, external outcome recording, closure and export) plus AWS CloudTrail, Azure, Google Cloud and OCSF import adapters, MITRE ATT&CK context, separation-of-duties policies, a SIEM summary export, a container image and a model-agnostic attribution module. Live provider connectors, automatic cloud execution, managed keys, trusted time and enterprise access control remain extension work.
+Version 0.4.0 implements the complete local analyst journey (import, review, assessment, evidence revision, response preview/approval, external outcome recording, closure and export) plus AWS CloudTrail, Azure, Google Cloud and OCSF import adapters, MITRE ATT&CK context, separation-of-duties policies, a SIEM summary export, a container image, a model-agnostic attribution module and live connections to AWS, Azure and Google Cloud. Automatic cloud execution, managed keys, trusted time and enterprise access control remain extension work.
 
 Use Python 3.12 or newer. Run `python bootstrap.py --setup-only`, select `.venv` in VS Code, and use `run.py` for launch and checks. No editable install or frontend build is required. `cloud-threat-investigation.code-workspace` and `.vscode/` provide editor settings, tasks and launch profiles.
 
@@ -12,6 +12,7 @@ Use Python 3.12 or newer. Run `python bootstrap.py --setup-only`, select `.venv`
 |---|---|
 | `app.py` | Startup, workspace path, bind address, allowed hosts and process lifecycle |
 | `adapters/` | CloudTrail, Azure, Google Cloud and OCSF conversion to normalized records; `convert` CLI |
+| `connectors/` | Live AWS (S3 + SQS), Azure (Event Hubs) and Google Cloud (Pub/Sub) connectors, connection registry and checkpoints, sync service and scheduler; `connections` CLI |
 | `workflow/imports.py` | File limits, CSV/JSONL/JSON contracts, grouping and default-deny policy |
 | `workflow/store.py` | Transactional case state, transition invariants, revision storage and signed events |
 | `workflow/crypto.py` | Workspace key lifecycle and canonical Ed25519 documents |
@@ -78,6 +79,10 @@ All routes bind to loopback. GETs do not mutate investigation state. POSTs requi
 | GET / | Workspace HTML with process request token |
 | GET /health | Process liveness |
 | GET /api/workspace | Verified case summaries and signing fingerprint |
+| GET /api/connections | Connections with health, totals and checkpoints, provider names and installed SDKs |
+| POST /api/connections | actor, connection definition; create |
+| POST /api/connections/{id} | actor, connection definition; update (a changed source resets the checkpoint) |
+| POST /api/connections/{id}/sync, /test, /enable, /disable, /delete | actor; sync returns created/updated counts and rejected payloads |
 | GET /api/summary.jsonl | One `investigation-summary-v1` row per case for SIEM or ticketing ingestion |
 | GET /api/cases/{id} | Verified case, evidence, options, history and revision summaries |
 | GET /api/cases/{id}/export | Signed investigation ZIP |
@@ -121,11 +126,15 @@ python -m build
 
 The JavaScript controller harness requires Node.js 20 or newer and uses its standard library only. It drives UI handlers against a real temporary Python HTTP workspace. It checks rendered content and state transitions with a small DOM substitute; browser layout, native form behavior and assistive-technology conformance still require browser testing. Node is optional for users running the application.
 
-CI is configured for Windows/Linux and Python 3.12/3.13, the Node controller check and a container build. Local checks do not establish that the remote matrix passed. Validate an installed wheel outside the source checkout and confirm HTML/CSS/JS and included resources are packaged. Keep private workspace files out of wheel, sdist, ZIP and git. The project is released under the MIT License.
+CI is configured for Windows/Linux and Python 3.12/3.13, the Node controller check, a connector job with the real provider SDKs and moto, and a container build. Local checks do not establish that the remote matrix passed. Validate an installed wheel outside the source checkout and confirm HTML/CSS/JS and included resources are packaged. Keep private workspace files out of wheel, sdist, ZIP and git. The project is released under the MIT License.
 
 ## Adding a source adapter
 
 An adapter is a function `to_record(event, config) -> dict | None` that returns a normalized record (the nine required fields plus `source_format` and `source_event`) or `None` to skip an event. Register it in `adapters/base.py`, add the format to `SUPPORTED_FORMATS`, document its indicator rules in its module docstring and in `docs/INTEGRATION_GUIDE.md`, and add tests covering every rule and a sample file under `resources/samples/`. Adapters must be deterministic: identical input and settings must produce identical bytes, so re-imports reuse cases.
+
+## Adding a live connector
+
+Subclass `connectors.base.Connector` and implement `create_client`, `pull(cursor, max_items)`, `acknowledge(tokens)` and `check()`. Keep all SDK calls in a thin client wrapper so tests can inject a fake, import the SDK lazily with `base.require(module, extra, package)`, and add the SDK as an optional extra in `pyproject.toml`. `pull` returns payloads with acknowledgement tokens and the proposed cursor; the service persists the cursor and acknowledges tokens only after `InvestigationStore.ingest` succeeds. Add a settings validator, register the connector in `connectors/registry.py` and `connectors/service.py`, and cover the mapping, acknowledgement, checkpoint and failure paths in `tests/test_connectors.py`.
 
 ## Attribution for other model families
 

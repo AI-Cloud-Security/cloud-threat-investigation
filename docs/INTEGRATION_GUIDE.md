@@ -1,9 +1,10 @@
 # Integration guide
 
-This guide is for security engineers who connect the workspace to their organization's own logs, policies and tools.
+This guide is for security engineers who connect the workspace to their organization's own logs, policies and tools, either live from the cloud providers or through exported files.
 
 | Goal | Section |
 |---|---|
+| Stream logs directly from AWS, Azure or Google Cloud | [Live connections](#live-connections) |
 | Import AWS CloudTrail, Azure, Google Cloud or OCSF exports | [Provider adapters](#provider-adapters) |
 | Import data from any other source | [Normalized records](#normalized-records) |
 | Restrict which responses can be approved | [Permission policies](#permission-policies) |
@@ -121,6 +122,118 @@ python run.py convert ocsf security-lake.jsonl --settings settings.json --out ev
 ```
 
 `--summary` prints the incidents and indicator counts the file would produce. The installed package provides the same command as `cloud-threat-convert`. In the browser, choose the **Record format** in the import dialog and attach the settings file.
+
+## Live connections
+
+Live connections pull audit events directly from your cloud accounts on a schedule, so nobody has to export files. Each connection reads new events, converts them with the same adapters as file imports, adds them to investigations, and only then acknowledges or checkpoints them.
+
+| Provider | Source | Delivery guarantee | Checkpoint |
+|---|---|---|---|
+| AWS | CloudTrail log files announced by S3 notifications on an **SQS** queue | Messages are deleted only after their files are stored; failures are redelivered by SQS | SQS (configure a dead-letter queue) |
+| Azure | Azure Monitor resource logs streamed to **Event Hubs** | Events are read after the saved position; the position advances only after storage | Per-partition sequence number in the workspace |
+| Google Cloud | Cloud Audit Logs routed by a log sink to a **Pub/Sub** subscription | Messages are acknowledged only after storage; unacknowledged messages are redelivered | Pub/Sub acknowledgements |
+
+Re-delivered events are harmless: records are identified by event ID, and identical evidence is never duplicated.
+
+### Installing the provider SDKs
+
+The SDKs are optional so the base installation stays small. Install only the ones you need:
+
+```bash
+pip install "cloud-threat-investigation[aws]"         # boto3
+pip install "cloud-threat-investigation[azure]"       # azure-eventhub, azure-identity
+pip install "cloud-threat-investigation[gcp]"         # google-cloud-pubsub
+pip install "cloud-threat-investigation[connectors]"  # all of the above
+```
+
+From a source checkout, install into the workspace environment, for example `.venv\Scripts\pip install boto3` on Windows. Then restart the workspace.
+
+### Credentials
+
+The workspace **never stores credentials**. Each connector uses its provider's standard credential chain:
+
+| Provider | Supported sign-in |
+|---|---|
+| AWS | Default chain (environment, `~/.aws` profiles, AWS SSO, instance or task roles), an optional named profile, and an optional role to assume with an external ID |
+| Azure | Microsoft Entra ID through `DefaultAzureCredential` (Azure CLI sign-in, managed identity, workload identity or service principal environment variables), or a connection string read from an environment variable you name |
+| Google Cloud | Application default credentials: `gcloud auth application-default login`, `GOOGLE_APPLICATION_CREDENTIALS`, or workload identity |
+
+Grant read-only access, scoped to the log source only.
+
+### AWS setup (CloudTrail → S3 → SQS)
+
+1. Create an SQS queue (for example `cloudtrail-events`) with a **dead-letter queue** (`maxReceiveCount` of 5).
+2. On the CloudTrail bucket, add an event notification for `s3:ObjectCreated:*` with prefix `AWSLogs/` that targets the queue. Alternatively, use CloudTrail's own SNS notification subscribed to the queue, or an EventBridge rule; all three formats are supported.
+3. Allow S3 to send to the queue (queue policy) and give the workspace identity this policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
+     "Resource": "arn:aws:sqs:us-east-1:111122223333:cloudtrail-events"},
+    {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::org-cloudtrail-bucket/AWSLogs/*"},
+    {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "arn:aws:kms:us-east-1:111122223333:key/<trail-key-id>"}
+  ]
+}
+```
+
+Include `kms:Decrypt` only if the trail is encrypted with a KMS key. Digest files and S3 test events are acknowledged without import.
+
+### Azure setup (Azure Monitor → Event Hubs)
+
+1. Create an Event Hubs namespace and an event hub, plus a **dedicated consumer group** for the workspace.
+2. Add a diagnostic setting that streams the **Activity Log** (subscription) and/or **StorageRead / StorageWrite** logs (storage accounts) to the event hub.
+3. Grant the workspace identity read access:
+
+```bash
+az role assignment create --assignee <user-or-identity-object-id> \
+  --role "Azure Event Hubs Data Receiver" \
+  --scope /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.EventHub/namespaces/<namespace>/eventhubs/<hub>
+```
+
+Choose **New events only** to start from the current end of the stream, or **All retained events** to process the hub's retention window first.
+
+### Google Cloud setup (Cloud Audit Logs → Pub/Sub)
+
+```bash
+gcloud pubsub topics create audit-logs
+gcloud pubsub subscriptions create audit-logs-pull --topic=audit-logs --ack-deadline=60
+gcloud logging sinks create audit-logs-sink pubsub.googleapis.com/projects/<project>/topics/audit-logs \
+  --log-filter='logName:"cloudaudit.googleapis.com"'
+# Allow the sink's writer identity (printed by the previous command) to publish:
+gcloud pubsub topics add-iam-policy-binding audit-logs --member=<writer-identity> --role=roles/pubsub.publisher
+# Allow the workspace identity to read:
+gcloud pubsub subscriptions add-iam-policy-binding audit-logs-pull --member=user:<you@example.com> --role=roles/pubsub.subscriber
+```
+
+Enable **Data Access** audit logs for Cloud Storage if you want read activity, not only administrative changes. Use an organization- or folder-level sink to cover several projects.
+
+### Adding a connection
+
+Open **Connections → Add connection**, choose the provider, and enter the queue, event hub or subscription. Set the expected regions and large-read threshold that drive the indicators, the sync interval (default 5 minutes) and the incident window (default 24 hours). Then click **Test connection** and **Sync now**.
+
+How streamed events become investigations:
+
+- Events are grouped by tenant, principal and resource, as with file imports.
+- New events for an incident that is still **Open** or **Awaiting evidence**, created within the incident window, are added to it as a new signed evidence revision.
+- If the incident has already been assessed, approved or closed, a new incident is opened. Streamed data never resets an analyst's decision.
+- The audit trail records the connection name, provider, source and the payload references (for example `s3://bucket/key`) for every import.
+
+The Connections page shows each connection's health, last sync, totals, and any rejected payloads with the reason. A payload that cannot be converted is reported and, for SQS and Pub/Sub, left for redelivery. On Event Hubs it is skipped so it cannot block the partition.
+
+### Running syncs without the browser
+
+Scheduled syncs run inside the workspace process (disable them with `--no-connectors`). For headless operation, run them from cron, Task Scheduler or a pipeline:
+
+```bash
+python run.py connections list
+python run.py connections test --id <connection-id>
+python run.py connections sync                      # every enabled connection
+python run.py connections sync --id <connection-id>
+```
+
+The installed package provides the same command as `cloud-threat-connections`. A failed sync exits with status 1 and prints the reason.
 
 ## Normalized records
 

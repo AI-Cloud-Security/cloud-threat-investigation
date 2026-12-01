@@ -1,6 +1,8 @@
 # Cloud Threat Investigation — single-user workspace container.
 # Build:  docker build -t cloud-threat-investigation .
 # Run:    docker run --rm -p 127.0.0.1:8765:8765 -v cti-workspace:/workspace cloud-threat-investigation
+#         Pass cloud credentials for live connections through the provider's usual environment
+#         variables or a mounted read-only credentials file, never through image layers.
 # Open:   http://127.0.0.1:8765
 FROM python:3.12-slim
 
@@ -14,7 +16,8 @@ RUN useradd --create-home --uid 10001 analyst \
 WORKDIR /app
 COPY requirements.txt pyproject.toml MANIFEST.in README.md ./
 COPY src ./src
-RUN pip install --no-deps -r requirements.txt && pip install --no-deps .
+# Connector SDKs (boto3, azure-eventhub, azure-identity, google-cloud-pubsub) are included.
+RUN pip install -r requirements.txt && pip install ".[connectors]"
 
 USER analyst
 VOLUME ["/workspace"]
