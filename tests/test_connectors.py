@@ -1,5 +1,4 @@
 """Live connectors: AWS S3/SQS, Azure Event Hubs and Google Pub/Sub against mocked services."""
-import base64
 import gzip
 import importlib.util
 import json
@@ -8,7 +7,6 @@ import sys
 import tempfile
 import threading
 import unittest
-from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -289,6 +287,20 @@ class AwsConnectorTests(ConnectorTestCase):
             self.trail_file('two.json.gz', [CLOUDTRAIL['Records'][2]])
             result = self.service.sync(connection['id'])
         self.assertEqual(result['created'], 1)
+
+    def test_incident_window_follows_the_latest_activity(self):
+        connection = self.aws(incident_window_hours=1)
+        start = datetime.now(timezone.utc)
+        records = [*CLOUDTRAIL['Records'][1:3], dict(CLOUDTRAIL['Records'][2], eventID='later-read-0001')]
+        for minutes, record in zip((0, 50, 100), records, strict=True):
+            with mock.patch('cloud_threat.workflow.store.datetime') as store_clock,                     mock.patch('cloud_threat.workflow.database.datetime') as clock:
+                for fake in (store_clock, clock):
+                    fake.now.return_value = start + timedelta(minutes=minutes)
+                    fake.fromisoformat = datetime.fromisoformat
+                self.trail_file(f'f{minutes}.json.gz', [record])
+                self.service.sync(connection['id'])
+        cases = self.store.list_cases()
+        self.assertEqual([(case['principal'], case['revision']) for case in cases], [('anonymous', 3)])
 
     def test_storage_failure_leaves_messages_for_retry(self):
         connection = self.aws()

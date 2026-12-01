@@ -14,7 +14,8 @@ from cloud_threat.core.signing import verify
 from cloud_threat.core.techniques import annotate, headline
 from cloud_threat.core.validation import parse_record
 from .crypto import fingerprint, sign_document, verify_document
-from .store import InvestigationStore, now
+from .database import now
+from .store import InvestigationStore
 
 MAX_ARCHIVE_BYTES = 96 * 1024 * 1024
 STATUS_LABELS = {'open': 'Open', 'needs_evidence': 'Awaiting evidence', 'reviewed_expected': 'Assessed: expected activity',

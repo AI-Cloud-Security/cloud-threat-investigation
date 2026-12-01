@@ -1,7 +1,6 @@
 """Bounded imports of normalized JSONL, JSON and CSV security records."""
 import csv
 import io
-import json
 from collections import defaultdict
 from typing import Any
 

@@ -1,8 +1,9 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-import base64, copy, json, unittest
+import base64, json, unittest
 from pathlib import Path
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 from cloud_threat.core.evidence import create_case, load_events
@@ -38,12 +39,12 @@ class EvidenceTests(unittest.TestCase):
     def test_tamper_rejected(self):
         b = self.bundle()
         b['payload']['issued_at'] = 'modified'
-        with self.assertRaises(Exception):
+        with self.assertRaises(InvalidSignature):
             verify(b, self.pub)
 
     def test_wrong_trust_key(self):
         pub = Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-        with self.assertRaises(Exception):
+        with self.assertRaises(InvalidSignature):
             verify(self.bundle(), pub)
 
     def test_resigned_bad_node(self):

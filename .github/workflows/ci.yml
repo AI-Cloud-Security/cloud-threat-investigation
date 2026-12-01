@@ -21,6 +21,16 @@ jobs:
       - run: python -m pip install build
       - run: python -m build
 
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ruff==0.17.6
+      - run: ruff check src tests scripts run.py bootstrap.py
+
   ui-controller:
     runs-on: ubuntu-latest
     steps:
@@ -42,7 +52,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt boto3 "moto[s3,sqs]" azure-eventhub azure-identity google-cloud-pubsub
+      - run: python -m pip install -r requirements.txt -r requirements-connectors.txt
       - run: python -m unittest -v tests.test_connectors
 
   container:

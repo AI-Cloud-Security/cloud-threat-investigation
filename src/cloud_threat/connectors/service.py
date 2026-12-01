@@ -7,13 +7,14 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from cloud_threat.adapters import convert, load_config
+from cloud_threat.workflow.database import now
 from cloud_threat.workflow.store import InvestigationStore
 
 from .aws import AwsS3SqsConnector
 from .azure import AzureEventHubConnector
 from .base import Connector, ConnectorError
 from .gcp import GcpPubSubConnector
-from .registry import ConnectionRegistry, now
+from .registry import ConnectionRegistry
 
 LOG = logging.getLogger(__name__)
 CONNECTORS: dict[str, type[Connector]] = {'aws': AwsS3SqsConnector, 'azure': AzureEventHubConnector, 'gcp': GcpPubSubConnector}

@@ -165,7 +165,7 @@
         <div><label for="conn-policy-file">Permission policy <span class="optional">optional · JSON</span></label><input id="conn-policy-file" type="file" accept=".json"></div>
       </div>
       <label class="checkbox"><input id="conn-enabled" type="checkbox" checked> Sync automatically on schedule</label>
-      <p class="hint">New events for an incident that is still open or awaiting evidence, within the incident window, are added as a new evidence revision. Incidents that have already been assessed are never reset; a new incident is opened instead.</p>
+      <p class="hint">New events for an incident that is still open or awaiting evidence, and active within the incident window, are added as a new evidence revision. Incidents that have already been assessed are never reset; a new incident is opened instead.</p>
     </fieldset>
     <div class="actions"><button class="primary" type="submit"><svg class="icon"><use href="#i-check"></use></svg>Save connection</button><button class="secondary" type="button" data-action="dismiss-connection">Cancel</button></div>
   </form>

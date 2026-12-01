@@ -8,13 +8,12 @@ credentials) or from a named environment variable.
 import json
 import sqlite3
 import uuid
-from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, ContextManager
 
 from cloud_threat.adapters import load_config
 from cloud_threat.core.validation import validate_policy
+from cloud_threat.workflow.database import now, transaction
 from cloud_threat.workflow.store import NotFoundError
 
 from . import aws, azure, gcp
@@ -28,10 +27,6 @@ EMPTY_STATE = {'cursor': {}, 'last_run_at': None, 'last_success_at': None, 'stat
 INTERRUPTED = ('The previous sync was interrupted before it finished, for example because the service stopped. '
                'Nothing was acknowledged, so the data will be read again on the next sync.')
 
-
-
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _integer(value: Any, name: str, low: int, high: int, default: int) -> int:
@@ -86,20 +81,8 @@ class ConnectionRegistry:
                     connection_id TEXT PRIMARY KEY REFERENCES connections(id) ON DELETE CASCADE, state TEXT NOT NULL);
             ''')
 
-    @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path, timeout=15)
-        db.row_factory = sqlite3.Row
-        db.execute('PRAGMA foreign_keys=ON')
-        try:
-            db.execute('BEGIN IMMEDIATE')
-            yield db
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
-        finally:
-            db.close()
+    def _db(self) -> ContextManager[sqlite3.Connection]:
+        return transaction(self.path)
 
     def list(self) -> list[dict[str, Any]]:
         with self._db() as db:

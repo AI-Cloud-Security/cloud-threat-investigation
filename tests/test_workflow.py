@@ -9,6 +9,8 @@ import unittest
 from unittest import mock
 import zipfile
 from pathlib import Path
+
+from cryptography.exceptions import InvalidSignature
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from cloud_threat.core.canonical import canonical
 from cloud_threat.core.evidence import RESOURCE_ROOT
@@ -172,7 +174,7 @@ class WorkflowTests(unittest.TestCase):
     def test_wrong_export_key_rejected(self):
         detail = self.imported()
         with tempfile.TemporaryDirectory() as other:
-            with self.assertRaises(Exception):
+            with self.assertRaises(InvalidSignature):
                 verify_archive(export_archive(self.store, detail['case']['id']), InvestigationStore(other).public_key)
 
     def test_csv_import(self):

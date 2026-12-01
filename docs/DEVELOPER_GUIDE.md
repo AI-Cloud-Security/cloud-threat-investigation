@@ -120,6 +120,8 @@ python scripts/check_repository.py
 python -m compileall -q src tests scripts
 node --check src/cloud_threat/web/static/workspace.js
 node scripts/ui_checks.mjs
+python -m pip install ruff==0.17.6 && ruff check src tests scripts run.py bootstrap.py
+python -m pip install -r requirements-connectors.txt && python -m unittest -v tests.test_connectors
 python -m pip install build
 python -m build
 ```

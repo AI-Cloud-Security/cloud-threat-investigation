@@ -1,7 +1,6 @@
 """Check repository naming, syntax, configuration and prohibited artifacts."""
 import ast
 import json
-import re
 import tomllib
 from pathlib import Path
 

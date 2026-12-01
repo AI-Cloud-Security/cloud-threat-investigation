@@ -5,10 +5,9 @@ import itertools
 import json
 import sqlite3
 import uuid
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, ContextManager
 
 from cloud_threat.core.canonical import canonical, digest
 from cloud_threat.core.provenance import build
@@ -17,6 +16,7 @@ from cloud_threat.core.signing import seal, verify
 from cloud_threat.core.techniques import annotate, headline
 from cloud_threat.core.validation import normalize
 from .crypto import fingerprint, load_identity, public_bytes, sign_document, verify_document
+from .database import now, transaction
 from .imports import group_records, policy_for, read_records
 
 
@@ -26,10 +26,6 @@ class ConflictError(ValueError):
 
 class NotFoundError(ValueError):
     """No incident exists under the supplied identifier."""
-
-
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def required_text(value: Any, name: str, limit: int = 4000) -> str:
@@ -83,20 +79,8 @@ class InvestigationStore:
             elif version['version'] != 1:
                 raise ValueError('Unsupported workspace schema version')
 
-    @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path, timeout=15)
-        db.row_factory = sqlite3.Row
-        db.execute('PRAGMA foreign_keys=ON')
-        try:
-            db.execute('BEGIN IMMEDIATE')
-            yield db
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
-        finally:
-            db.close()
+    def transaction(self) -> ContextManager[sqlite3.Connection]:
+        return transaction(self.path)
 
     def _audit(self, db, case_id: str, state: dict, actor: str, kind: str, data: dict) -> None:
         last = db.execute('SELECT sequence,document FROM history WHERE case_id=? ORDER BY sequence DESC LIMIT 1', (case_id,)).fetchone()
@@ -190,7 +174,7 @@ class InvestigationStore:
         for (tenant, principal, resource), records in groups.items():
             selected_policy = policy_for(tenant, policy)
             graph, decision, _, _ = build(records, selected_policy)
-            features = next(node['data']['values'] for node in graph['nodes'].values() if node['kind'] == 'features')
+            features = self._graph_features(graph)
             prepared.append((tenant, principal, resource, records, selected_policy, graph, decision, headline(features)))
         ids, reused = [], 0
         with self.transaction() as db:
@@ -230,7 +214,8 @@ class InvestigationStore:
         """Store streamed records: extend a recent unassessed incident or open a new one.
 
         Events for an incident that is still open or awaiting evidence, and was
-        created within ``window_hours``, become a new evidence revision. Incidents
+        active (created, extended or annotated) within ``window_hours``, become
+        a new evidence revision, so ongoing activity stays in one incident. Incidents
         that an analyst has already assessed are never reset by streamed data;
         a new incident is opened instead. Re-delivered events are idempotent.
         """
@@ -266,7 +251,7 @@ class InvestigationStore:
             for row in rows:
                 # Filter on the stored state first; fully verify only the selected incident.
                 stored = json.loads(row['state'])
-                if stored['status'] in self.APPENDABLE and datetime.fromisoformat(stored['created_at']) >= cutoff:
+                if stored['status'] in self.APPENDABLE and datetime.fromisoformat(stored['updated_at']) >= cutoff:
                     return self._load(db, row['id'])[0]
         return None
 
@@ -304,8 +289,12 @@ class InvestigationStore:
                     'verification': verify(bundle, self.public_key), 'key_fingerprint': fingerprint(self.public_key)}
 
     @staticmethod
-    def _features(bundle: dict) -> dict[str, int]:
-        return next(node['data']['values'] for node in bundle['payload']['graph']['nodes'].values() if node['kind'] == 'features')
+    def _graph_features(graph: dict) -> dict[str, int]:
+        return next(node['data']['values'] for node in graph['nodes'].values() if node['kind'] == 'features')
+
+    @classmethod
+    def _features(cls, bundle: dict) -> dict[str, int]:
+        return cls._graph_features(bundle['payload']['graph'])
 
     def summary(self) -> list[dict]:
         """One flat row per case for SIEM, ticketing or spreadsheet ingestion."""
@@ -411,7 +400,7 @@ class InvestigationStore:
             self._check_version(state, expected)
             if state['assessment'] != 'threat' or state['approval']:
                 raise ConflictError('Record a suspected-threat assessment before previewing a response.')
-            features = next(node['data']['values'] for node in bundle['payload']['graph']['nodes'].values() if node['kind'] == 'features')
+            features = self._features(bundle)
             option = next((item for item in self.response_options(state, policy, features)
                            if sorted(item['actions']) == sorted(actions)), None)
             if option is None:

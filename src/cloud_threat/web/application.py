@@ -92,8 +92,14 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
                 status, message = 502, str(error)
             elif isinstance(error, ConflictError):
                 status, message = 409, str(error)
-            elif isinstance(error, (ValueError, KeyError, TypeError)):
+            elif isinstance(error, ValueError):
                 status, message = 422, str(error)
+            elif isinstance(error, (KeyError, TypeError)):
+                # Usually a request with a missing field or a value of the wrong type, but
+                # possibly a defect: log the traceback so it is not mistaken for bad input.
+                LOG.warning('Request %s rejected: %s: %s', self.path, type(error).__name__, error, exc_info=True)
+                detail = f'missing field {error}' if isinstance(error, KeyError) else str(error)
+                status, message = 422, f'The request has a missing or wrongly typed value ({detail}).'
             else:
                 LOG.exception('Investigation request failed')
                 status, message = 500, 'The operation failed. Check the local service log before retrying.'

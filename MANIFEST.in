@@ -1,4 +1,4 @@
-include README.md QUICK_START.md SECURITY.md CONTRIBUTING.md CHANGELOG.md pyproject.toml requirements.txt
+include README.md QUICK_START.md SECURITY.md CONTRIBUTING.md CHANGELOG.md pyproject.toml requirements.txt requirements-connectors.txt
 include run.py bootstrap.py start.bat start.sh cloud-threat-investigation.code-workspace
 include .env.example .gitignore
 recursive-include src *.py *.json *.jsonl *.html *.css *.js *.svg

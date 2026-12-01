@@ -216,7 +216,7 @@ Open **Connections → Add connection**, choose the provider, and enter the queu
 How streamed events become investigations:
 
 - Events are grouped by tenant, principal and resource, as with file imports.
-- New events for an incident that is still **Open** or **Awaiting evidence**, created within the incident window, are added to it as a new signed evidence revision.
+- New events for an incident that is still **Open** or **Awaiting evidence**, with activity (import, new events or an analyst note) within the incident window, are added to it as a new signed evidence revision.
 - If the incident has already been assessed, approved or closed, a new incident is opened. Streamed data never resets an analyst's decision.
 - The audit trail records the connection name, provider, source and the payload references (for example `s3://bucket/key`) for every import.
 
