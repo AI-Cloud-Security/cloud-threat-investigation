@@ -377,10 +377,15 @@ class InvestigationStore:
             raise ValueError('Select a conclusion: expected activity, more evidence required or suspected threat.')
         extra = {}
         if ai_assisted is not None:
-            if not isinstance(ai_assisted, dict) or set(ai_assisted) != {'model', 'generated_at'}:
+            if (not isinstance(ai_assisted, dict) or not {'model', 'generated_at'} <= set(ai_assisted)
+                    or not set(ai_assisted) <= {'model', 'generated_at', 'provider'}):
                 raise ValueError('AI assistance must name the model and when the draft was generated.')
             extra['ai_assisted'] = {'model': required_text(ai_assisted['model'], 'AI model', 100),
                                     'generated_at': required_text(ai_assisted['generated_at'], 'AI draft time', 64)}
+            if 'provider' in ai_assisted:
+                if ai_assisted['provider'] not in ('claude', 'openai'):
+                    raise ValueError('Unknown AI provider.')
+                extra['ai_assisted']['provider'] = ai_assisted['provider']
         with self.transaction() as db:
             state, _, _, _, _ = self._load(db, case_id)
             self._check_version(state, expected)

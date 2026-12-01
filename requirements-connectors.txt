@@ -6,3 +6,4 @@ azure-eventhub==5.15.1
 azure-identity==1.27.0
 google-cloud-pubsub==2.44.0
 anthropic==2.16.0
+openai==3.61.0

@@ -42,7 +42,7 @@ This project answers all four questions in one workflow and keeps every step in 
 - **Live cloud connections.** Stream audit events directly from AWS (CloudTrail via S3 + SQS), Microsoft Azure (Event Hubs) and Google Cloud (Pub/Sub) on a schedule. Delivery is at-least-once with checkpoints, credentials are never stored, and streamed events extend open incidents without resetting analyst decisions.
 - **AWS, Azure, Google Cloud and OCSF import.** Built-in adapters convert AWS CloudTrail, Azure Monitor (Activity Log and Storage logs), Google Cloud Audit Logs and OCSF API Activity exports using explicit, documented rules. The original provider event is kept inside the signed evidence.
 - **Behaviour baselines.** Each incident is compared with the same identity's earlier activity: first access to a resource, actions never seen before, activity at unusual hours and activity spikes. Incidents with changes are flagged in the inbox and can be filtered.
-- **Optional AI triage summaries.** With `--ai-assistant`, analysts can ask Claude for a plain-language summary of an incident, points of concern with cited event IDs, suggested next checks and a draft rationale. Off by default; identifiers are masked before sending; the analyst decides and the audit trail records AI-assisted assessments.
+- **Optional AI triage summaries with Claude or ChatGPT.** With `--ai-assistant`, analysts choose Claude (Anthropic) or ChatGPT (OpenAI) and get a plain-language summary of an incident, points of concern with cited event IDs, suggested next checks and a draft rationale. Off by default; identifiers are masked before sending; the analyst decides and the audit trail records AI-assisted assessments.
 - **MITRE ATT&CK context.** Each case lists the related ATT&CK techniques for its indicators, in the UI and in the exported report.
 - **Separation of duties.** A policy can require that a different analyst approves the response than the one who assessed the case.
 - **SIEM-ready summary.** A one-click JSONL export, with one row per case, for Splunk, Elastic, Sentinel or ticketing tools.
@@ -105,19 +105,48 @@ Two features help analysts spot and understand threats faster. Neither changes t
 | Feature | Runs | Where you see it in the app |
 |---|---|---|
 | **Behaviour baselines** | Always, locally, no external service | **Behaviour compared with history** card on each incident's Overview tab; **New behaviour** badge on inbox cards; **New behaviour** inbox filter |
-| **AI triage summary** (Claude) | Only when enabled, and only when an analyst clicks | **AI assistant: On/Off** button in the top bar (opens what AI does, what is sent and how to enable it); **AI triage summary** card at the top of the Overview tab; **Use as assessment draft**; **AI-assisted** label in the Audit trail |
+| **AI triage summary** (Claude or ChatGPT) | Only when enabled, and only when an analyst clicks | **AI assistant: On/Off** button in the top bar (opens what AI does, what is sent and how to enable it); **AI triage summary** card at the top of the Overview tab with a **provider selector** (Claude or ChatGPT); **Use as assessment draft**; **AI-assisted** label in the Audit trail |
 
 **Behaviour baselines** compare an incident with the same identity's earlier activity in the workspace and flag first access to a resource, actions never seen before, activity at unusual hours and activity spikes. At least 10 earlier events are needed; with fewer, the incident says so.
 
-**AI triage summaries** send one incident to Claude and return a plain-language summary, points of concern and points suggesting expected activity (each citing event IDs), suggested next checks, a suggested conclusion with confidence and a draft rationale. They are off by default:
+**AI triage summaries** send one incident to the provider the analyst selects and return a plain-language summary, points of concern and points suggesting expected activity (each citing event IDs), suggested next checks, a suggested conclusion with confidence and a draft rationale. Both providers use the same masking, prompt and output format, so their summaries can be compared side by side. They are off by default:
 
 ```bash
-pip install "cloud-threat-investigation[ai]"
-export ANTHROPIC_API_KEY=...            # PowerShell: $env:ANTHROPIC_API_KEY = "..."
-python run.py --ai-assistant            # Docker: -e CTI_AI_ASSISTANT=1 -e ANTHROPIC_API_KEY=...
+pip install "cloud-threat-investigation[ai]"      # installs the anthropic and openai SDKs
+python run.py --ai-assistant                      # Claude selected by default
+python run.py --ai-assistant --ai-provider openai # ChatGPT selected by default
 ```
 
-Safeguards: tenant, principal, resource, account IDs, IP and email addresses are masked before sending and restored in the reply; log content is treated as untrusted data, the reply must match a fixed schema and cited event IDs are checked; the model has no tools and cannot act; a summary is cached per evidence revision; an assessment saved from an AI draft records the model in the signed audit trail. See the [integration guide](docs/INTEGRATION_GUIDE.md#ai-triage-summaries-optional) and [SECURITY.md](SECURITY.md).
+| Provider | Credentials (only the selected provider is contacted) | Default model | Change it with |
+|---|---|---|---|
+| Claude (Anthropic) | `ant auth login` (browser sign-in, no key to store) or `ANTHROPIC_API_KEY` | `claude-opus-5-5` | `--ai-model` |
+| ChatGPT (OpenAI) | `OPENAI_API_KEY` | `gpt-6.2-astra` | `--openai-model` |
+
+Safeguards: tenant, principal, resource, account IDs, IP and email addresses are masked before sending and restored in the reply; log content is treated as untrusted data, the reply must match a fixed schema and cited event IDs are checked; the model has no tools and cannot act; a summary is cached per evidence revision and provider; OpenAI requests are sent with `store: false`; an assessment saved from an AI draft records the provider and model in the signed audit trail. See the [integration guide](docs/INTEGRATION_GUIDE.md#ai-triage-summaries-optional) and [SECURITY.md](SECURITY.md).
+
+**Example summary.** For the sample incident *service-payments accessing storage-invoices* (load it with **Import → Normalized sample**), a summary looks like this. The app shows the same example under **See an example** on the AI card, without contacting any provider.
+
+> **Summary:** The service identity service-payments read the storage-invoices bucket twice within two minutes on 31 October 2026. Both reads came through public access and from a region this identity does not normally use, and the second read (pay-002) returned a large volume of data. Together this matches bulk collection of invoice data through an exposed bucket, possibly with a misused workload credential.
+>
+> **Suggested conclusion:** Suspected threat (medium confidence)
+>
+> **Points of concern**
+> - Both reads used public access, so the bucket may be readable without the service's own credentials. `pay-001, pay-002`
+> - Both reads came from an unusual region for service-payments. `pay-001, pay-002`
+> - The second read was large and followed the first by two minutes, consistent with a quick probe and then bulk download. `pay-002`
+>
+> **Points suggesting expected activity**
+> - service-payments is the identity expected to read invoice data, and both actions are reads with no changes or deletions. `pay-001, pay-002`
+>
+> **Suggested next checks**
+> - Confirm whether storage-invoices is meant to allow public access and when that setting last changed.
+> - Check the source IP addresses and region against the payments service's deployment locations.
+> - Review other activity by service-payments in the last 24 hours, including credential use from new locations.
+> - Ask the payments team whether a batch export or migration was scheduled on 31 October.
+>
+> **Draft rationale** (copied into the assessment form by **Use as assessment draft**): Two reads of storage-invoices by service-payments (pay-001, pay-002) used public access from an unusual region, and the second was a large read. No change ticket or scheduled export explains this yet. Treating it as a suspected threat until the bucket exposure and the source of the requests are confirmed.
+
+This example was written by hand to show the format; real output varies by provider, model and incident, and can be wrong.
 
 ## Bringing your own data
 
@@ -255,7 +284,7 @@ cloud-threat-connections sync
 | `src/cloud_threat/connectors/` | Live AWS (S3 + SQS), Azure (Event Hubs) and Google Cloud (Pub/Sub) connections, checkpoints and scheduler |
 | `src/cloud_threat/adapters/` | CloudTrail, Azure, Google Cloud and OCSF conversion to normalized records |
 | `src/cloud_threat/core/` | Validation, scoring, attribution, ATT&CK context, behaviour baselines, policy-constrained response search, canonical encoding, provenance, signing |
-| `src/cloud_threat/ai/` | Optional Claude triage summaries: masking, prompt, response validation |
+| `src/cloud_threat/ai/` | Optional AI triage summaries with Claude or ChatGPT: masking, prompt, provider calls, response validation |
 | `src/cloud_threat/workflow/` | Imports, SQLite store and workflow rules, signing identity, export and verification |
 | `src/cloud_threat/web/` | Loopback HTTP API and the HTML/CSS/JavaScript workspace |
 | `src/cloud_threat/resources/` | Synthetic datasets, CloudTrail/Azure/Google Cloud/OCSF samples, example models and policies |

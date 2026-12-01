@@ -469,5 +469,10 @@ label.checkbox input { width: auto; }
 .ai-pill:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 #ai-dialog h3 { margin: 18px 0 6px; font-size: 14px; }
 .ai-uses { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-2); }
+button.link { display: inline; padding: 0; border: 0; background: none; box-shadow: none; color: var(--brand); font-weight: 600; font-size: inherit; line-height: inherit; text-decoration: underline; text-underline-offset: 2px; }
+button.link:hover { background: none; color: var(--brand-hover); }
+.ai-card.sample { margin-top: 14px; }
 .ai-uses li { margin: 6px 0; }
 #ai-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-provider { width: auto; min-width: 180px; margin: 0; }

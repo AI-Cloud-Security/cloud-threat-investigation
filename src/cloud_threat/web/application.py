@@ -38,7 +38,8 @@ def sdk_installed(module: str) -> bool:
 
 def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0.0.1',
                      allowed_hosts: tuple[str, ...] = (), client_factories: dict | None = None,
-                     ai: AssistantConfig | None = None, ai_client=None) -> ThreadingHTTPServer:
+                     ai: AssistantConfig | None = None, ai_client=None,
+                     ai_clients: dict | None = None) -> ThreadingHTTPServer:
     """Create the workspace server.
 
     ``host`` is the bind address (loopback by default). ``allowed_hosts`` adds
@@ -47,7 +48,7 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
     """
     store = InvestigationStore(workspace)
     connections = ConnectorService(store, ConnectionRegistry(workspace), client_factories)
-    assistant = TriageAssistant(ai or AssistantConfig(), ai_client)
+    assistant = TriageAssistant(ai or AssistantConfig(), ai_client, ai_clients)
     token = secrets.token_urlsafe(32)
     assets = Path(__file__).parent
     routes = {
@@ -223,7 +224,8 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
                         connections.registry.delete(connection_id)
                         self.send_json(200, {'deleted': connection_id})
                 elif match := re.fullmatch(r'/api/cases/([0-9a-f-]{36})/ai-summary', path):
-                    self.send_json(200, assistant.summarize(store.detail(match.group(1)), bool(data.get('refresh'))))
+                    self.send_json(200, assistant.summarize(store.detail(match.group(1)), bool(data.get('refresh')),
+                                                            data.get('provider')))
                 elif match := re.fullmatch(r'/api/cases/([0-9a-f-]{36})/(assessment|note|evidence|preview|approve|execution|close)', path):
                     case_id, command = match.groups()
                     common = (case_id, data.get('version'), actor)

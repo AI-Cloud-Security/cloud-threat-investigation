@@ -324,22 +324,30 @@ At least 10 earlier events are needed before these comparisons are made; with fe
 
 ## AI triage summaries (optional)
 
-With the assistant enabled, the Overview tab offers **Generate AI summary**. Claude returns a short description of what happened, points of concern and points suggesting expected activity (each citing event IDs), suggested next checks, a suggested conclusion with confidence, and a draft rationale. **Use as assessment draft** copies the conclusion and rationale into the assessment form for the analyst to edit; the signed audit entry then records that the assessment was AI-assisted, with the model and draft time.
+With the assistant enabled, the Overview tab offers a provider selector, **Claude (Anthropic)** or **ChatGPT (OpenAI)**, and **Generate AI summary**. The analyst's choice is remembered in the browser. The selected provider returns a short description of what happened, points of concern and points suggesting expected activity (each citing event IDs), suggested next checks, a suggested conclusion with confidence, and a draft rationale. **Use as assessment draft** copies the conclusion and rationale into the assessment form for the analyst to edit; the signed audit entry then records that the assessment was AI-assisted, with the provider, model and draft time. Both providers receive the same masked data, system instructions and output schema, so their summaries are directly comparable.
 
 Enable it:
 
 ```bash
-python -m pip install "cloud-threat-investigation[ai]"     # or: pip install anthropic
-export ANTHROPIC_API_KEY=...                                # or sign in with: ant auth login
+python -m pip install "cloud-threat-investigation[ai]"     # installs the anthropic and openai SDKs
 python run.py --ai-assistant                                # or CTI_AI_ASSISTANT=1
 ```
+
+Credentials are read from the environment of the account running the workspace and are never stored by it. Only the selected provider is contacted.
+
+| Provider | Credentials | API used |
+|---|---|---|
+| Claude (Anthropic) | `ant auth login` (browser sign-in; the SDK reads the stored profile) or `ANTHROPIC_API_KEY` | Messages API with structured output and server-side refusal fallback |
+| ChatGPT (OpenAI) | `OPENAI_API_KEY` | Responses API with a strict JSON schema and `store: false` |
 
 | Option | Default | Purpose |
 |---|---|---|
 | `--ai-assistant` / `CTI_AI_ASSISTANT=1` | off | Turn the assistant on |
+| `--ai-provider` / `CTI_AI_PROVIDER` | `claude` | Provider selected by default in the UI (`claude` or `openai`); analysts can switch per summary |
 | `--ai-model` / `CTI_AI_MODEL` | `claude-opus-5-5` | Claude model to use |
+| `--openai-model` / `CTI_OPENAI_MODEL` | `gpt-6.2-astra` | ChatGPT model to use (the flagship example in the OpenAI SDK's Responses API documentation; set the model your organization has approved) |
 | `--ai-no-redaction` / `CTI_AI_REDACTION=0` | masking on | Send identifiers unmasked |
 
-What is sent, and only when an analyst clicks the button: that incident's normalized events (the first and last 100 if there are more than 200), indicators, score breakdown, ATT&CK context, behaviour signals and up to 20 original records truncated to 4,000 characters each. The summary states how many events it was based on. Tenant, principal, resource, account IDs, IP and email addresses are masked by default. A summary is cached per evidence revision, so reopening an incident does not send it again; **Regenerate** requests a new one. With the default model ($4 per million input tokens, $20 per million output tokens), a small incident costs a few cents and a large one (200 events and 20 original records) up to roughly $0.25.
+What is sent, and only when an analyst clicks the button: that incident's normalized events (the first and last 100 if there are more than 200), indicators, score breakdown, ATT&CK context, behaviour signals and up to 20 original records truncated to 4,000 characters each. The summary states how many events it was based on. Tenant, principal, resource, account IDs, IP and email addresses are masked by default. A summary is cached per evidence revision and provider, so reopening an incident does not send it again; **Regenerate** requests a new one. With the default Claude model ($4 per million input tokens, $20 per million output tokens), a small incident costs a few cents and a large one (200 events and 20 original records) up to roughly $0.25. ChatGPT costs depend on the OpenAI model and your OpenAI pricing.
 
-The container image includes the SDK; start it with `-e CTI_AI_ASSISTANT=1 -e ANTHROPIC_API_KEY=...`. See SECURITY.md for the data-handling and prompt-injection safeguards.
+The container image includes both SDKs; start it with `-e CTI_AI_ASSISTANT=1` plus `-e ANTHROPIC_API_KEY=...` and/or `-e OPENAI_API_KEY=...`. See SECURITY.md for the data-handling and prompt-injection safeguards.

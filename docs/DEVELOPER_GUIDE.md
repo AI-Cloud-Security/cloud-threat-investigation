@@ -22,7 +22,7 @@ Use Python 3.12 or newer. Run `python bootstrap.py --setup-only`, select `.venv`
 | `core/attribution.py` | Model-agnostic contributions for linear, logistic and tree-ensemble models; `explain` CLI |
 | `core/techniques.py` | MITRE ATT&CK context per indicator (display and report only, outside the signed graph) |
 | `core/behaviour.py` | Behaviour baselines against a principal's earlier events (read-time context, outside the signed graph) |
-| `ai/assistant.py` | Optional Claude triage summaries: payload bounds, identifier masking, prompt, response schema and validation, error mapping |
+| `ai/assistant.py` | Optional AI triage summaries: payload bounds, identifier masking, prompt, response schema and validation, error mapping; `ClaudeProvider` (Messages API) and `OpenAIProvider` (Responses API) |
 | `core/canonical.py` | Restricted canonical encoding, SHA-256 and short identifiers |
 | `core/provenance.py` | Content-addressed dependency graph |
 | `core/signing.py` | Evidence bundle signatures and graph integrity verification |
@@ -80,7 +80,7 @@ All routes bind to loopback. GETs do not mutate investigation state. POSTs requi
 |---|---|
 | GET / | Workspace HTML with process request token |
 | GET /health | Process liveness |
-| GET /api/workspace | Verified case summaries (with `behaviour_notable` counts), signing fingerprint and AI assistant status (`ai.enabled`, `ai.model`, `ai.redact`) |
+| GET /api/workspace | Verified case summaries (with `behaviour_notable` counts), signing fingerprint and AI assistant status (`ai.enabled`, default `ai.provider` and `ai.model`, `ai.redact`, and `ai.providers` with each provider's id, label and model) |
 | GET /api/connections | Connections with health, totals and checkpoints, provider names and installed SDKs |
 | POST /api/connections | actor, connection definition; create |
 | POST /api/connections/{id} | actor, connection definition; update (a changed source resets the checkpoint) |
@@ -93,8 +93,8 @@ All routes bind to loopback. GETs do not mutate investigation state. POSTs requi
 | GET /api/example-policy | Policy matching the CSV template |
 | POST /api/import | filename, format, content, optional policy, optional adapter_settings, actor |
 | POST /api/examples | actor; optional dataset `normalized` (default, three cases) or `cloudtrail`, `azure`, `gcp` (converted provider samples) |
-| POST /api/cases/{id}/assessment | version, actor, assessment, rationale, optional `ai_assisted` {model, generated_at} |
-| POST /api/cases/{id}/ai-summary | actor, optional refresh; returns the AI triage summary (409 when the assistant is off, 502 when the AI service fails) |
+| POST /api/cases/{id}/assessment | version, actor, assessment, rationale, optional `ai_assisted` {model, generated_at, optional provider} |
+| POST /api/cases/{id}/ai-summary | actor, optional refresh, optional provider (`claude` or `openai`); returns the AI triage summary with `provider`, `provider_label` and `model` (409 when the assistant is off, 502 when the AI service fails) |
 | POST /api/cases/{id}/note | version, actor, note |
 | POST /api/cases/{id}/evidence | version, actor, optional content/format/policy, reason |
 | POST /api/cases/{id}/preview | version, actor, actions array |

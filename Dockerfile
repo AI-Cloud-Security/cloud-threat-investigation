@@ -18,7 +18,7 @@ WORKDIR /app
 COPY requirements.txt requirements-connectors.txt pyproject.toml MANIFEST.in README.md ./
 COPY src ./src
 # Connector SDKs (boto3, azure-eventhub, azure-identity, google-cloud-pubsub) and the optional
-# AI assistant SDK (anthropic) are included, at the versions pinned in requirements-connectors.txt.
+# AI assistant SDKs (anthropic, openai) are included, at the versions pinned in requirements-connectors.txt.
 # AI summaries stay off unless the container is started with CTI_AI_ASSISTANT=1.
 RUN pip install -r requirements.txt && pip install ".[connectors,ai]" -c requirements-connectors.txt
 

@@ -57,6 +57,26 @@ class FakeClaude:
                                usage=SimpleNamespace(input_tokens=1200, output_tokens=300))
 
 
+class FakeOpenAI:
+    """Records Responses API requests and returns a canned response."""
+
+    def __init__(self, body=None, status='completed', reason=None, refusal=False, error=None):
+        self.requests, self.body, self.status, self.reason, self.refusal, self.error = [], body or reply(), status, reason, refusal, error
+        self.responses = SimpleNamespace(create=self.create)
+
+    def create(self, **request):
+        self.requests.append(request)
+        if self.error:
+            raise self.error
+        text = json.dumps(self.body)
+        part = SimpleNamespace(type='refusal', refusal='no') if self.refusal else SimpleNamespace(type='output_text', text=text)
+        return SimpleNamespace(status=self.status, model='gpt-6.2-astra',
+                               incomplete_details=SimpleNamespace(reason=self.reason) if self.reason else None,
+                               output=[SimpleNamespace(type='message', content=[part])],
+                               output_text='' if self.refusal else text,
+                               usage=SimpleNamespace(input_tokens=900, output_tokens=200))
+
+
 class RedactorTests(unittest.TestCase):
     def test_masks_identifiers_and_restores_them(self):
         redactor = Redactor({'TENANT': 'acme-prod', 'PRINCIPAL': PRINCIPAL, 'RESOURCE': RESOURCE})
@@ -152,15 +172,96 @@ class AssistantTests(unittest.TestCase):
         AuthenticationError = type('AuthenticationError', (Exception,), {})
         with self.assertRaisesRegex(AssistantError, 'ANTHROPIC_API_KEY'):
             self.assistant(FakeClaude(error=AuthenticationError('401'))).summarize(self.detail)
+        with self.assertRaisesRegex(AssistantError, 'No Claude credentials.*ant auth login'):
+            self.assistant(FakeClaude(error=TypeError('Could not resolve authentication method. Expected one of api_key, '
+                                                      'auth_token, or credentials to be set.'))).summarize(self.detail)
         APIConnectionError = type('APIConnectionError', (Exception,), {})
         with self.assertRaisesRegex(AssistantError, 'could not be reached'):
             self.assistant(FakeClaude(error=APIConnectionError('offline'))).summarize(self.detail)
+
+    def test_credentials_are_resolved_again_after_a_missing_credentials_error(self):
+        created = []
+
+        class Sdk:
+            @staticmethod
+            def Anthropic(**options):
+                created.append(options)
+                missing = len(created) == 1
+                return FakeClaude(error=TypeError('Could not resolve authentication method.') if missing else None)
+        assistant = TriageAssistant(AssistantConfig(enabled=True))
+        with mock.patch('cloud_threat.ai.assistant.importlib.import_module', return_value=Sdk):
+            with self.assertRaisesRegex(AssistantError, 'No Claude credentials'):
+                assistant.summarize(self.detail)
+            self.assertEqual(assistant.summarize(self.detail)['suggested_conclusion'], 'threat')
+        self.assertEqual(len(created), 2)
 
     def test_missing_sdk_explains_installation(self):
         assistant = TriageAssistant(AssistantConfig(enabled=True))
         with mock.patch('cloud_threat.ai.assistant.importlib.import_module', side_effect=ImportError):
             with self.assertRaisesRegex(AssistantUnavailable, r'cloud-threat-investigation\[ai\]'):
                 assistant.summarize(self.detail)
+
+    def test_chatgpt_request_masks_identifiers_and_uses_strict_schema(self):
+        openai_client = FakeOpenAI()
+        summary = TriageAssistant(AssistantConfig(enabled=True), clients={'openai': openai_client}).summarize(
+            self.detail, provider='openai')
+        [request] = openai_client.requests
+        self.assertEqual(request['model'], 'gpt-6.2-astra')
+        self.assertEqual(request['instructions'], SYSTEM_PROMPT)
+        self.assertTrue(request['input'].startswith('<incident>\n'))
+        for secret in (PRINCIPAL, RESOURCE, '203.0.113.7', 'alice@example.com'):
+            self.assertNotIn(secret, request['input'])
+        self.assertEqual(request['text']['format']['type'], 'json_schema')
+        self.assertTrue(request['text']['format']['strict'])
+        self.assertIs(request['store'], False)
+        self.assertNotIn('tools', request)
+        self.assertEqual((summary['provider'], summary['provider_label'], summary['model']),
+                         ('openai', 'ChatGPT (OpenAI)', 'gpt-6.2-astra'))
+        self.assertEqual(summary['summary'], f'{PRINCIPAL} read {RESOURCE} from 203.0.113.7.')
+
+    def test_chatgpt_refusals_and_truncation_are_reported(self):
+        def run(client):
+            return TriageAssistant(AssistantConfig(enabled=True), clients={'openai': client}).summarize(self.detail, provider='openai')
+        with self.assertRaisesRegex(AssistantError, 'ChatGPT declined'):
+            run(FakeOpenAI(refusal=True))
+        with self.assertRaisesRegex(AssistantError, 'ChatGPT declined'):
+            run(FakeOpenAI(status='incomplete', reason='content_filter'))
+        with self.assertRaisesRegex(AssistantError, 'cut off'):
+            run(FakeOpenAI(status='incomplete', reason='max_output_tokens'))
+
+    def test_missing_openai_key_is_explained_and_retried(self):
+        created = []
+
+        class Sdk:
+            @staticmethod
+            def OpenAI(**options):
+                created.append(options)
+                if len(created) == 1:
+                    raise RuntimeError('Missing credentials. Please pass an `api_key`, or set the `OPENAI_API_KEY` '
+                                       'environment variable.')
+                return FakeOpenAI()
+        assistant = TriageAssistant(AssistantConfig(enabled=True))
+        with mock.patch('cloud_threat.ai.assistant.importlib.import_module', return_value=Sdk):
+            with self.assertRaisesRegex(AssistantError, 'No ChatGPT credentials.*OPENAI_API_KEY'):
+                assistant.summarize(self.detail, provider='openai')
+            self.assertEqual(assistant.summarize(self.detail, provider='openai')['provider'], 'openai')
+
+    def test_providers_are_cached_separately_and_unknown_ones_rejected(self):
+        claude, openai_client = FakeClaude(), FakeOpenAI()
+        assistant = TriageAssistant(AssistantConfig(enabled=True), clients={'claude': claude, 'openai': openai_client})
+        assistant.summarize(self.detail)
+        assistant.summarize(self.detail, provider='openai')
+        self.assertTrue(assistant.summarize(self.detail, provider='claude')['cached'])
+        self.assertEqual((len(claude.requests), len(openai_client.requests)), (1, 1))
+        with self.assertRaisesRegex(ValueError, 'Select an AI provider'):
+            assistant.summarize(self.detail, provider='gemini')
+
+    def test_default_provider_can_be_chatgpt(self):
+        openai_client = FakeOpenAI()
+        config = AssistantConfig(enabled=True, provider='openai', openai_model='gpt-6.1-sol')
+        TriageAssistant(config, clients={'openai': openai_client}).summarize(self.detail)
+        self.assertEqual(openai_client.requests[0]['model'], 'gpt-6.1-sol')
+        self.assertEqual(config.public()['model'], 'gpt-6.1-sol')
 
     def test_large_incidents_are_truncated_explicitly(self):
         events = [dict(self.detail['events'][0], event_id=f'e{index}') for index in range(MAX_EVENTS + 50)]
@@ -175,13 +276,20 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(entry['data']['ai_assisted']['model'], 'claude-opus-5-5')
         with self.assertRaisesRegex(ValueError, 'AI assistance'):
             self.store.assess(self.case_id, detail['case']['version'], 'Analyst', 'threat', 'Again.', {'model': 'x'})
+        detail = self.store.assess(self.case_id, detail['case']['version'], 'Analyst', 'threat', 'Second opinion.',
+                                   {'model': 'gpt-6.2-astra', 'generated_at': '2026-12-01T11:00:00+00:00', 'provider': 'openai'})
+        self.assertEqual(detail['history'][-1]['payload']['data']['ai_assisted']['provider'], 'openai')
+        with self.assertRaisesRegex(ValueError, 'Unknown AI provider'):
+            self.store.assess(self.case_id, detail['case']['version'], 'Analyst', 'threat', 'Again.',
+                              {'model': 'x', 'generated_at': 'now', 'provider': 'other'})
 
 
 class AssistantApiTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.client = FakeClaude()
-        self.server = make_application(self.temp.name, 0, ai=AssistantConfig(enabled=True), ai_client=self.client)
+        self.client, self.openai_client = FakeClaude(), FakeOpenAI()
+        self.server = make_application(self.temp.name, 0, ai=AssistantConfig(enabled=True),
+                                       ai_clients={'claude': self.client, 'openai': self.openai_client})
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.base = f'http://127.0.0.1:{self.server.server_port}'
@@ -199,9 +307,19 @@ class AssistantApiTests(unittest.TestCase):
 
     def test_summary_over_http(self):
         workspace = json.load(urlopen(self.base + '/api/workspace'))
-        self.assertEqual(workspace['ai'], {'enabled': True, 'model': 'claude-opus-5-5', 'redact': True})
+        self.assertEqual({key: workspace['ai'][key] for key in ('enabled', 'provider', 'model', 'redact')},
+                         {'enabled': True, 'provider': 'claude', 'model': 'claude-opus-5-5', 'redact': True})
+        self.assertEqual([item['id'] for item in workspace['ai']['providers']], ['claude', 'openai'])
         summary = self.post(f'/api/cases/{self.case_id}/ai-summary', {})
-        self.assertEqual(summary['suggested_conclusion'], 'threat')
+        self.assertEqual((summary['suggested_conclusion'], summary['provider']), ('threat', 'claude'))
+        summary = self.post(f'/api/cases/{self.case_id}/ai-summary', {'provider': 'openai'})
+        self.assertEqual(summary['provider'], 'openai')
+        self.assertEqual(len(self.openai_client.requests), 1)
+
+    def test_unknown_provider_is_rejected(self):
+        with self.assertRaises(HTTPError) as caught:
+            self.post(f'/api/cases/{self.case_id}/ai-summary', {'provider': 'gemini'})
+        self.assertEqual(caught.exception.code, 422)
 
     def test_service_failure_returns_a_clear_error(self):
         self.client.error = type('RateLimitError', (Exception,), {})('429')

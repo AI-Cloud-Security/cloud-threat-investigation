@@ -75,6 +75,9 @@ async function refresh(selectId = state.selected) {
   const result = await api("/api/workspace");
   state.cases = result.cases;
   state.ai = result.ai || { enabled: false };
+  let stored = null;
+  try { stored = localStorage.getItem("cti-ai-provider"); } catch (_) { /* Optional. */ }
+  state.aiProvider = (state.ai.providers || []).some((item) => item.id === stored) ? stored : state.ai.provider;
   renderAiPill();
   el("key-short").textContent = result.key_fingerprint.slice(0, 24) + "…";
   el("key-short").title = result.key_fingerprint;
@@ -195,6 +198,9 @@ function behaviourSection(context) {
 }
 
 const sparkle = () => icon("sparkle");
+const aiProviders = () => state.ai.providers || [];
+const aiProvider = () => aiProviders().find((item) => item.id === state.aiProvider) || aiProviders()[0] || { id: "claude", label: "Claude (Anthropic)", model: state.ai.model };
+const providerPicker = () => aiProviders().length > 1 ? `<label class="sr-only" for="ai-provider">AI provider</label><select id="ai-provider" class="ai-provider" title="Choose which AI generates the summary">${aiProviders().map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === aiProvider().id ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}</select>` : "";
 
 function renderAiPill() {
   const pill = el("ai-pill");
@@ -205,42 +211,92 @@ function renderAiPill() {
 function aiDialogBody() {
   const ai = state.ai;
   const status = ai.enabled
-    ? `<div class="callout green">${sparkle()}<div><strong>On · ${escapeHtml(ai.model)}</strong><p>Identifiers are ${ai.redact ? "masked before sending" : "sent unmasked"}. Open an incident and use <strong>Generate AI summary</strong> at the top of the Overview tab.</p></div></div>`
+    ? `<div class="callout green">${sparkle()}<div><strong>On</strong><p>Providers: ${aiProviders().map((item) => `${escapeHtml(item.label)} (${escapeHtml(item.model)})`).join(" and ")}. Identifiers are ${ai.redact ? "masked before sending" : "sent unmasked"}. Open an incident, choose a provider and use <strong>Generate AI summary</strong> at the top of the Overview tab.</p></div></div>`
     : `<div class="callout">${sparkle()}<div><strong>Off</strong><p>No incident data is sent anywhere. An administrator can turn the assistant on when starting the workspace.</p></div></div>`;
   return `${status}
     <h3>Where AI is used</h3>
     <ul class="ai-uses">
-      <li><strong>AI triage summary</strong> (Overview tab, top): a plain-language explanation of the incident, points of concern and points suggesting expected activity with the event IDs they rely on, suggested next checks and a suggested conclusion.</li>
-      <li><strong>Assessment draft</strong>: copies the suggested conclusion and rationale into the assessment form for you to edit. The signed audit trail records that the assessment was AI-assisted and which model was used.</li>
+      <li><strong>AI triage summary</strong> (Overview tab, top), from <strong>Claude (Anthropic)</strong> or <strong>ChatGPT (OpenAI)</strong>, chosen with the provider selector: a plain-language explanation of the incident, points of concern and points suggesting expected activity with the event IDs they rely on, suggested next checks and a suggested conclusion.</li>
+      <li><strong>Assessment draft</strong>: copies the suggested conclusion and rationale into the assessment form for you to edit. The signed audit trail records that the assessment was AI-assisted and which provider and model were used.</li>
       <li><strong>Audit trail</strong>: AI-assisted entries carry an <span class="badge ai">AI-assisted</span> label.</li>
     </ul>
+    <div class="actions"><button class="secondary" data-action="ai-sample">${sparkle()}See an example summary</button></div>
     <h3>What AI never does</h3>
     <p class="hint">It never changes the risk score, status, approvals or evidence, and it cannot take actions. Behaviour baselines are calculated locally without AI.</p>
     <h3>What is sent, and when</h3>
-    <p class="hint">Only when an analyst clicks <strong>Generate AI summary</strong>: that incident's events (up to 200), indicators, score breakdown, ATT&amp;CK and behaviour context and up to 20 original records, to the Claude API. Tenant, principal, resource, account IDs, IP and email addresses are masked by default. A summary is reused for the same evidence revision.</p>
+    <p class="hint">Only when an analyst clicks <strong>Generate AI summary</strong>: that incident's events (up to 200), indicators, score breakdown, ATT&amp;CK and behaviour context and up to 20 original records, to the selected provider's API (Anthropic or OpenAI; OpenAI is asked not to store the request). Tenant, principal, resource, account IDs, IP and email addresses are masked by default. A summary is reused for the same evidence revision.</p>
+    <h3>Credentials for each provider</h3>
+    <ul class="ai-uses"><li><strong>Claude:</strong> sign in once with <code>ant auth login</code> (browser sign-in, no key to store) or set <code>ANTHROPIC_API_KEY</code>.</li><li><strong>ChatGPT:</strong> set <code>OPENAI_API_KEY</code>.</li></ul>
+    <p class="hint">Only the provider you select is contacted. Use an account approved for your log data.</p>
     ${ai.enabled ? "" : `<h3>Turn it on</h3><pre>pip install "cloud-threat-investigation[ai]"
-$env:ANTHROPIC_API_KEY = "&lt;your key&gt;"
-python run.py --ai-assistant</pre><p class="hint">The second line is for PowerShell; on macOS or Linux use <code>export ANTHROPIC_API_KEY=...</code>. In Docker: <code>-e CTI_AI_ASSISTANT=1 -e ANTHROPIC_API_KEY=...</code>. Use an Anthropic organization approved for your log data. See the integration guide for options.</p>`}`;
+python run.py --ai-assistant                      # Claude selected by default
+python run.py --ai-assistant --ai-provider openai # ChatGPT selected by default</pre><p class="hint">In Docker: <code>-e CTI_AI_ASSISTANT=1</code> plus the provider's credential variable. See the integration guide for model options.</p>`}`;
+}
+
+// Illustrative output for the "service-payments accessing storage-invoices" sample incident. Shown only when an
+// analyst asks for an example; it is static text, never sent to or received from an AI provider.
+const SAMPLE_SUMMARY = {
+  incident: "service-payments accessing storage-invoices (sample data)",
+  summary: "The service identity service-payments read the storage-invoices bucket twice within two minutes on 31 October 2026. Both reads came through public access and from a region this identity does not normally use, and the second read (pay-002) returned a large volume of data. Together this matches bulk collection of invoice data through an exposed bucket, possibly with a misused workload credential.",
+  suggested_conclusion: "threat",
+  confidence: "medium",
+  suspicious_points: [
+    { point: "Both reads used public access, so the bucket may be readable without the service's own credentials.", event_ids: ["pay-001", "pay-002"] },
+    { point: "Both reads came from an unusual region for service-payments.", event_ids: ["pay-001", "pay-002"] },
+    { point: "The second read was large and followed the first by two minutes, consistent with a quick probe and then bulk download.", event_ids: ["pay-002"] },
+  ],
+  benign_points: [
+    { point: "service-payments is the identity expected to read invoice data, and both actions are reads with no changes or deletions.", event_ids: ["pay-001", "pay-002"] },
+  ],
+  next_checks: [
+    "Confirm whether storage-invoices is meant to allow public access and when that setting last changed.",
+    "Check the source IP addresses and region against the payments service's deployment locations.",
+    "Review other activity by service-payments in the last 24 hours, including credential use from new locations.",
+    "Ask the payments team whether a batch export or migration was scheduled on 31 October.",
+  ],
+  draft_rationale: "Two reads of storage-invoices by service-payments (pay-001, pay-002) used public access from an unusual region, and the second was a large read. No change ticket or scheduled export explains this yet. Treating it as a suspected threat until the bucket exposure and the source of the requests are confirmed.",
+  provider_label: "Claude (Anthropic)",
+  model: "claude-opus-5-5",
+};
+
+function summaryContent(summary) {
+  const points = (list) => list.length ? `<ul>${list.map((entry) => `<li>${escapeHtml(entry.point)}${entry.event_ids.length ? ` <span class="subtle mono">${entry.event_ids.map(escapeHtml).join(", ")}</span>` : ""}</li>`).join("")}</ul>` : `<p class="subtle">None identified.</p>`;
+  return `<p class="ai-summary">${escapeHtml(summary.summary)}</p>
+    <p><strong>Suggested conclusion:</strong> ${escapeHtml(labelFrom(assessmentLabels, summary.suggested_conclusion))} <span class="subtle">(${escapeHtml(summary.confidence)} confidence)</span></p>
+    <div class="two-columns"><div><h4>Points of concern</h4>${points(summary.suspicious_points)}</div><div><h4>Points suggesting expected activity</h4>${points(summary.benign_points)}</div></div>
+    ${summary.next_checks.length ? `<h4>Suggested next checks</h4><ul>${summary.next_checks.map((check) => `<li>${escapeHtml(check)}</li>`).join("")}</ul>` : ""}`;
+}
+
+function sampleDialogBody() {
+  const sample = SAMPLE_SUMMARY;
+  return `<div class="callout">${sparkle()}<div><strong>Example only</strong><p>This is what an AI triage summary looks like, written for the sample incident <strong>${escapeHtml(sample.incident)}</strong>. It was not generated from your data and nothing was sent to an AI provider.</p></div></div>
+    <section class="ai-card sample"><div class="ai-head"><h3>${sparkle()}AI triage summary <span class="badge ai">${escapeHtml(sample.provider_label)} · example</span></h3></div>
+    ${summaryContent(sample)}
+    <h4>Draft rationale (copied to the assessment form by <strong>Use as assessment draft</strong>)</h4><p>${escapeHtml(sample.draft_rationale)}</p>
+    <p class="hint">A real summary also shows the provider, model, time, how many events it used and whether identifiers were masked. The AI can be wrong; check each point against the evidence.</p></section>
+    <div class="actions"><button class="secondary" data-action="ai-info">About the AI assistant</button></div>`;
+}
+
+function showAiDialog(title, body) {
+  el("ai-title").textContent = title;
+  el("ai-dialog-body").innerHTML = body;
+  if (!el("ai-dialog").open) el("ai-dialog").showModal();
 }
 
 function aiSection() {
   const item = state.current.case;
   if (!state.ai.enabled) {
-    return `<section class="ai-card off"><div class="ai-head"><h3>${sparkle()}AI triage summary <span class="badge">Off</span></h3><button class="secondary" data-action="ai-info">How to turn it on</button></div><p class="hint">Claude can explain this incident in plain language, point to the events that matter, suggest next checks and draft your assessment. It is off, so no data leaves this workstation.</p></section>`;
+    return `<section class="ai-card off"><div class="ai-head"><h3>${sparkle()}AI triage summary <span class="badge">Off</span></h3><div class="ai-controls"><button class="secondary" data-action="ai-sample">See an example</button><button class="secondary" data-action="ai-info">How to turn it on</button></div></div><p class="hint">Claude or ChatGPT can explain this incident in plain language, point to the events that matter, suggest next checks and draft your assessment. It is off, so no data leaves this workstation.</p></section>`;
   }
-  const notice = `Sends this incident's events to the Claude API (${escapeHtml(state.ai.model)}). ${state.ai.redact ? "Identifiers are masked before sending." : "Identifiers are sent unmasked."}`;
+  const notice = `Sends this incident's events to ${escapeHtml(aiProvider().label)} (${escapeHtml(aiProvider().model)}). ${state.ai.redact ? "Identifiers are masked before sending." : "Identifiers are sent unmasked."}`;
   const summary = state.aiSummary;
   if (!summary) {
-    return `<section class="ai-card"><div class="ai-head"><h3>${sparkle()}AI triage summary</h3><button class="primary" data-action="ai-summary">${sparkle()}Generate AI summary</button></div><p class="hint">${notice} The summary is advisory; you make the decision.</p></section>`;
+    return `<section class="ai-card"><div class="ai-head"><h3>${sparkle()}AI triage summary</h3><div class="ai-controls">${providerPicker()}<button class="primary" data-action="ai-summary">${sparkle()}Generate AI summary</button></div></div><p class="hint">${notice} The summary is advisory; you make the decision. <button class="link" data-action="ai-sample">See an example summary</button></p></section>`;
   }
-  const points = (list) => list.length ? `<ul>${list.map((entry) => `<li>${escapeHtml(entry.point)}${entry.event_ids.length ? ` <span class="subtle mono">${entry.event_ids.map(escapeHtml).join(", ")}</span>` : ""}</li>`).join("")}</ul>` : `<p class="subtle">None identified.</p>`;
   const canDraft = item.status !== "closed" && !item.approval;
-  return `<section class="ai-card"><div class="ai-head"><h3>${sparkle()}AI triage summary <span class="badge ai">AI-generated · verify before use</span></h3><button class="secondary" data-action="ai-summary" data-refresh="1">Regenerate</button></div>
-    <p class="ai-summary">${escapeHtml(summary.summary)}</p>
-    <p><strong>Suggested conclusion:</strong> ${escapeHtml(labelFrom(assessmentLabels, summary.suggested_conclusion))} <span class="subtle">(${escapeHtml(summary.confidence)} confidence)</span></p>
-    <div class="two-columns"><div><h4>Points of concern</h4>${points(summary.suspicious_points)}</div><div><h4>Points suggesting expected activity</h4>${points(summary.benign_points)}</div></div>
-    ${summary.next_checks.length ? `<h4>Suggested next checks</h4><ul>${summary.next_checks.map((check) => `<li>${escapeHtml(check)}</li>`).join("")}</ul>` : ""}
-    <p class="hint">${escapeHtml(summary.model)} · ${escapeHtml(date(summary.generated_at))} · based on ${summary.events_included} of ${plural(summary.events_total, "event")}${summary.redacted ? " · identifiers masked" : ""}. The AI can be wrong; check each point against the evidence.</p>
+  return `<section class="ai-card"><div class="ai-head"><h3>${sparkle()}AI triage summary <span class="badge ai">${escapeHtml(summary.provider_label || "AI")} · verify before use</span></h3><div class="ai-controls">${providerPicker()}<button class="secondary" data-action="ai-summary" data-refresh="1">Regenerate</button></div></div>
+    ${summaryContent(summary)}
+    <p class="hint">AI-generated by ${escapeHtml(summary.provider_label || "AI")} · ${escapeHtml(summary.model)} · ${escapeHtml(date(summary.generated_at))} · based on ${summary.events_included} of ${plural(summary.events_total, "event")}${summary.redacted ? " · identifiers masked" : ""}. The AI can be wrong; check each point against the evidence.</p>
     ${canDraft ? `<div class="actions"><button class="primary" data-action="ai-use">${icon("check")}Use as assessment draft</button></div>` : ""}</section>`;
 }
 
@@ -403,7 +459,8 @@ document.addEventListener("click", async (event) => {
       el("import-dialog").showModal();
     } else if (action === "dismiss-import") el("import-dialog").close();
     else if (action === "help") el("help-dialog").showModal();
-    else if (action === "ai-info") { el("ai-dialog-body").innerHTML = aiDialogBody(); el("ai-dialog").showModal(); }
+    else if (action === "ai-info") showAiDialog("AI in this workspace", aiDialogBody());
+    else if (action === "ai-sample") showAiDialog("Example AI triage summary", sampleDialogBody());
     else if (action === "dismiss-ai") el("ai-dialog").close();
     else if (action === "dismiss-help") el("help-dialog").close();
     else if (action === "select") { state.tab = "overview"; state.preview = null; await loadCase(target.dataset.id); message(""); }
@@ -420,13 +477,13 @@ document.addEventListener("click", async (event) => {
       el("import-dialog").close(); state.tab = "overview";
       await openHighestRisk(result.case_ids); message(`Sample data loaded: ${plural(result.case_ids.length, "incident")}. Showing the highest-risk incident.`);
     } else if (action === "ai-summary") {
-      message("Requesting an AI summary. This can take up to a minute…");
-      state.aiSummary = await api(`/api/cases/${state.selected}/ai-summary`, { refresh: target.dataset.refresh === "1" });
+      message(`Requesting an AI summary from ${aiProvider().label}. This can take up to a minute…`);
+      state.aiSummary = await api(`/api/cases/${state.selected}/ai-summary`, { refresh: target.dataset.refresh === "1", provider: aiProvider().id });
       renderDetail(); message(state.aiSummary.cached ? "Showing the AI summary already generated for this evidence revision." : "AI summary ready. Verify each point against the evidence before relying on it.");
     } else if (action === "ai-use") {
       const summary = state.aiSummary;
       el("assessment").value = summary.suggested_conclusion; el("rationale").value = summary.draft_rationale;
-      state.aiDraft = { model: summary.model, generated_at: summary.generated_at };
+      state.aiDraft = { model: summary.model, generated_at: summary.generated_at, ...(summary.provider ? { provider: summary.provider } : {}) };
       el("rationale").focus();
       message("Draft added to the assessment form. Edit it as needed; the audit trail will record that the assessment was AI-assisted.");
     } else if (action === "verify") {
@@ -434,6 +491,13 @@ document.addEventListener("click", async (event) => {
     }
   } catch (error) { message(error.message, true); }
   finally { target.disabled = false; }
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.id !== "ai-provider") return;
+  state.aiProvider = event.target.value;
+  try { localStorage.setItem("cti-ai-provider", state.aiProvider); } catch (_) { /* Optional. */ }
+  renderDetail();
 });
 
 el("search").addEventListener("input", renderList);

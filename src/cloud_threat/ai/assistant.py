@@ -1,11 +1,11 @@
-"""Claude triage summaries for a single incident.
+"""AI triage summaries for a single incident, with Claude or ChatGPT.
 
 The assistant explains an incident to the analyst: what happened, what looks
 suspicious or benign (citing event IDs), what to check next, and a suggested
 conclusion with a draft rationale. It is advisory:
 
 * It is off unless the operator enables it, because incident data leaves the
-  workstation and is sent to the Claude API.
+  workstation and is sent to the selected provider's API (Anthropic or OpenAI).
 * It never changes the score, status or any decision. If an analyst uses a
   draft, the signed audit trail records that the assessment was AI-assisted.
 * Identifiers (tenant, principal, resource, account IDs, IP and email
@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 DEFAULT_MODEL = 'claude-opus-5-5'
+# The flagship model used in the OpenAI SDK's own Responses API examples (openai 3.61.0).
+DEFAULT_OPENAI_MODEL = 'gpt-6.2-astra'
 MAX_EVENTS = 200
 MAX_ORIGINAL_RECORDS = 20
 MAX_ORIGINAL_CHARS = 4000
@@ -88,12 +90,20 @@ class AssistantError(RuntimeError):
 @dataclass(frozen=True)
 class AssistantConfig:
     enabled: bool = False
-    model: str = DEFAULT_MODEL
+    provider: str = 'claude'          # provider selected by default in the UI
+    model: str = DEFAULT_MODEL        # Claude model
+    openai_model: str = DEFAULT_OPENAI_MODEL
     redact: bool = True
     effort: str = 'medium'
 
+    def model_for(self, provider: str) -> str:
+        return self.openai_model if provider == 'openai' else self.model
+
     def public(self) -> dict[str, Any]:
-        return {'enabled': self.enabled, 'model': self.model, 'redact': self.redact}
+        return {'enabled': self.enabled, 'provider': self.provider, 'model': self.model_for(self.provider),
+                'redact': self.redact,
+                'providers': [{'id': item.id, 'label': item.label, 'model': self.model_for(item.id)}
+                              for item in PROVIDERS.values()]}
 
 
 class Redactor:
@@ -171,35 +181,135 @@ def build_incident_payload(detail: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _require_sdk() -> Any:
-    try:
-        return importlib.import_module('anthropic')
-    except ImportError as error:
-        raise AssistantUnavailable('The anthropic package is required for AI summaries. Install it with '
-                                   '"pip install cloud-threat-investigation[ai]".') from error
+class Provider:
+    """One AI service. Subclasses make the request and return the JSON text."""
+
+    id = ''
+    name = ''           # short name for messages, e.g. "Claude"
+    label = ''          # name shown in the provider selector
+    package = ''
+    model_option = ''   # command-line option that sets the model
+    setup_hint = ''
+
+    def create_client(self, sdk: Any) -> Any:
+        raise NotImplementedError
+
+    def call(self, client: Any, model: str, effort: str, incident_text: str) -> tuple[str, str, dict[str, Any]]:
+        """Return (reply text, model that answered, token usage)."""
+        raise NotImplementedError
+
+    def missing_credentials(self, error: Exception) -> bool:
+        raise NotImplementedError
+
+
+class ClaudeProvider(Provider):
+    id, name, label, package = 'claude', 'Claude', 'Claude (Anthropic)', 'anthropic'
+    model_option = '--ai-model'
+    setup_hint = 'Sign in once with "ant auth login" (browser sign-in, no key to store) or set ANTHROPIC_API_KEY'
+
+    def create_client(self, sdk: Any) -> Any:
+        # Credentials resolve from ANTHROPIC_API_KEY or an `ant auth login` profile when a request is made.
+        return sdk.Anthropic(timeout=120.0, max_retries=2)
+
+    def call(self, client: Any, model: str, effort: str, incident_text: str) -> tuple[str, str, dict[str, Any]]:
+        request: dict[str, Any] = {
+            'model': model,
+            'max_tokens': 16000,
+            'system': SYSTEM_PROMPT,
+            'messages': [{'role': 'user', 'content': f'<incident>\n{incident_text}\n</incident>'}],
+            'output_config': {'effort': effort, 'format': {'type': 'json_schema', 'schema': RESPONSE_SCHEMA}},
+        }
+        if model in FALLBACK_MODELS:
+            request.update(betas=[FALLBACK_BETA], fallbacks='default')
+        response = client.beta.messages.create(**request)
+        if response.stop_reason == 'refusal':
+            category = getattr(getattr(response, 'stop_details', None), 'category', None)
+            raise AssistantError(f'{self.name} declined to analyse this incident'
+                                 + (f' (category: {category})' if category else '') + '. Review it manually.')
+        if response.stop_reason == 'max_tokens':
+            raise AssistantError('The AI summary was cut off before it finished. Try again.')
+        text = next((block.text for block in response.content if getattr(block, 'type', None) == 'text'), None)
+        usage = getattr(response, 'usage', None)
+        return text, getattr(response, 'model', model), {'input_tokens': getattr(usage, 'input_tokens', None),
+                                                         'output_tokens': getattr(usage, 'output_tokens', None)}
+
+    def missing_credentials(self, error: Exception) -> bool:
+        return 'authentication method' in str(error)
+
+
+class OpenAIProvider(Provider):
+    id, name, label, package = 'openai', 'ChatGPT', 'ChatGPT (OpenAI)', 'openai'
+    model_option = '--openai-model'
+    setup_hint = 'Set OPENAI_API_KEY for the account running the workspace'
+
+    def create_client(self, sdk: Any) -> Any:
+        # Raises immediately when OPENAI_API_KEY is not set.
+        return sdk.OpenAI(timeout=120.0, max_retries=2)
+
+    def call(self, client: Any, model: str, effort: str, incident_text: str) -> tuple[str, str, dict[str, Any]]:
+        response = client.responses.create(
+            model=model,
+            instructions=SYSTEM_PROMPT,
+            input=f'<incident>\n{incident_text}\n</incident>',
+            text={'format': {'type': 'json_schema', 'name': 'incident_triage', 'schema': RESPONSE_SCHEMA,
+                             'strict': True}},
+            max_output_tokens=16000,
+            store=False,  # do not keep the incident as a stored response at OpenAI
+        )
+        for item in getattr(response, 'output', None) or []:
+            for part in getattr(item, 'content', None) or []:
+                if getattr(part, 'type', None) == 'refusal':
+                    raise AssistantError(f'{self.name} declined to analyse this incident. Review it manually.')
+        if getattr(response, 'status', None) == 'incomplete':
+            reason = getattr(getattr(response, 'incomplete_details', None), 'reason', None)
+            if reason == 'content_filter':
+                raise AssistantError(f'{self.name} declined to analyse this incident. Review it manually.')
+            raise AssistantError('The AI summary was cut off before it finished. Try again.')
+        usage = getattr(response, 'usage', None)
+        return getattr(response, 'output_text', None), getattr(response, 'model', model), {
+            'input_tokens': getattr(usage, 'input_tokens', None), 'output_tokens': getattr(usage, 'output_tokens', None)}
+
+    def missing_credentials(self, error: Exception) -> bool:
+        return 'Missing credentials' in str(error) or 'OPENAI_API_KEY' in str(error)
+
+
+PROVIDERS: dict[str, Provider] = {provider.id: provider for provider in (ClaudeProvider(), OpenAIProvider())}
 
 
 class TriageAssistant:
-    def __init__(self, config: AssistantConfig, client: Any = None):
+    def __init__(self, config: AssistantConfig, client: Any = None, clients: dict[str, Any] | None = None):
         self.config = config
-        self._client = client
+        self.clients: dict[str, Any] = dict(clients or {})
+        if client is not None:
+            self.clients.setdefault('claude', client)
+        self._injected = set(self.clients)
         self._cache: dict[tuple, dict[str, Any]] = {}
         self._lock = threading.Lock()
 
-    @property
-    def client(self) -> Any:
-        if self._client is None:
-            # Credentials resolve from ANTHROPIC_API_KEY or an `ant auth login` profile.
-            self._client = _require_sdk().Anthropic(timeout=120.0, max_retries=2)
-        return self._client
+    def _client(self, provider: Provider) -> Any:
+        if provider.id not in self.clients:
+            try:
+                sdk = importlib.import_module(provider.package)
+            except ImportError as error:
+                raise AssistantUnavailable(f'The {provider.package} package is required for {provider.name} summaries. '
+                                           'Install it with "pip install cloud-threat-investigation[ai]".') from error
+            try:
+                self.clients[provider.id] = provider.create_client(sdk)
+            except Exception as error:
+                raise AssistantError(self._describe(provider, error)) from error
+        return self.clients[provider.id]
 
-    def summarize(self, detail: dict[str, Any], refresh: bool = False) -> dict[str, Any]:
+    def summarize(self, detail: dict[str, Any], refresh: bool = False, provider: str | None = None) -> dict[str, Any]:
         if not self.config.enabled:
             raise AssistantUnavailable('AI summaries are turned off for this workspace. Start it with '
                                        '--ai-assistant (or CTI_AI_ASSISTANT=1) to enable them; incident data is '
-                                       'then sent to the Claude API.')
+                                       'then sent to the selected AI provider.')
+        selected = PROVIDERS.get(provider or self.config.provider)
+        if selected is None:
+            raise ValueError('Select an AI provider: claude (Claude) or openai (ChatGPT).')
+        model = self.config.model_for(selected.id)
         case = detail['case']
-        key = (case['id'], case['root'], self.config.model, self.config.redact)
+        key = (case['id'], case['root'], selected.id, model, self.config.redact)
         with self._lock:
             if not refresh and key in self._cache:
                 return {**self._cache[key], 'cached': True}
@@ -208,56 +318,39 @@ class TriageAssistant:
         text = json.dumps(payload, ensure_ascii=False, indent=1)
         if self.config.redact:
             text = redactor.mask(text)
-        result = self._call(text)
+        result, answered_by, usage = self._call(selected, model, text)
         if self.config.redact:
             result = redactor.restore(result)
         known_ids = {event['event_id'] for event in detail['events']}
         for field in ('suspicious_points', 'benign_points'):
             for point in result[field]:
                 point['event_ids'] = [event_id for event_id in point['event_ids'] if event_id in known_ids]
-        summary = {**result, 'model': result.pop('_model'), 'usage': result.pop('_usage'),
-                   'generated_at': datetime.now(timezone.utc).isoformat(), 'redacted': self.config.redact,
-                   'events_included': payload['events_included'], 'events_total': payload['events_total'],
-                   'cached': False}
+        summary = {**result, 'provider': selected.id, 'provider_label': selected.label, 'model': answered_by,
+                   'usage': usage, 'generated_at': datetime.now(timezone.utc).isoformat(),
+                   'redacted': self.config.redact, 'events_included': payload['events_included'],
+                   'events_total': payload['events_total'], 'cached': False}
         with self._lock:
             self._cache[key] = summary
         return summary
 
-    def _call(self, incident_text: str) -> dict[str, Any]:
-        request: dict[str, Any] = {
-            'model': self.config.model,
-            'max_tokens': 16000,
-            'system': SYSTEM_PROMPT,
-            'messages': [{'role': 'user', 'content': f'<incident>\n{incident_text}\n</incident>'}],
-            'output_config': {'effort': self.config.effort, 'format': {'type': 'json_schema', 'schema': RESPONSE_SCHEMA}},
-        }
-        if self.config.model in FALLBACK_MODELS:
-            request.update(betas=[FALLBACK_BETA], fallbacks='default')
-        client = self.client  # raises AssistantUnavailable if the SDK is missing
+    def _call(self, provider: Provider, model: str, incident_text: str) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        client = self._client(provider)
         try:
-            response = client.beta.messages.create(**request)
+            text, answered_by, usage = provider.call(client, model, self.config.effort, incident_text)
+        except AssistantError:
+            raise
         except Exception as error:
-            raise AssistantError(self._describe(error)) from error
-        if response.stop_reason == 'refusal':
-            details = getattr(response, 'stop_details', None)
-            category = getattr(details, 'category', None)
-            raise AssistantError('The AI service declined to analyse this incident'
-                                 + (f' (category: {category})' if category else '') + '. Review it manually.')
-        if response.stop_reason == 'max_tokens':
-            raise AssistantError('The AI summary was cut off before it finished. Try again.')
-        text = next((block.text for block in response.content if getattr(block, 'type', None) == 'text'), None)
-        if text is None:
-            raise AssistantError('The AI service returned no summary.')
+            if provider.id not in self._injected and provider.missing_credentials(error):
+                self.clients.pop(provider.id, None)  # resolve credentials again next time
+            raise AssistantError(self._describe(provider, error)) from error
+        if not text:
+            raise AssistantError(f'{provider.name} returned no summary.')
         try:
             result = json.loads(text)
         except json.JSONDecodeError as error:
             raise AssistantError('The AI service returned a summary in an unexpected format.') from error
         self._validate(result)
-        usage = getattr(response, 'usage', None)
-        result['_model'] = getattr(response, 'model', self.config.model)
-        result['_usage'] = {'input_tokens': getattr(usage, 'input_tokens', None),
-                            'output_tokens': getattr(usage, 'output_tokens', None)}
-        return result
+        return result, answered_by, usage
 
     @staticmethod
     def _validate(result: Any) -> None:
@@ -277,18 +370,20 @@ class TriageAssistant:
             raise AssistantError('The AI service returned a summary in an unexpected format.')
 
     @staticmethod
-    def _describe(error: Exception) -> str:
+    def _describe(provider: Provider, error: Exception) -> str:
         name = type(error).__name__
+        if provider.missing_credentials(error):
+            return (f'No {provider.name} credentials were found for the account running the workspace. '
+                    f'{provider.setup_hint}, then try again.')
         if name == 'AuthenticationError':
-            return ('The AI service rejected the credentials. Set ANTHROPIC_API_KEY (or sign in with '
-                    '"ant auth login") for the account running the workspace.')
+            return f'{provider.name} rejected the credentials. {provider.setup_hint}.'
         if name == 'PermissionDeniedError':
-            return 'The AI service credentials do not have access to this model.'
+            return f'The {provider.name} credentials do not have access to this model.'
         if name == 'RateLimitError':
-            return 'The AI service is rate limiting requests. Try again in a minute.'
+            return f'{provider.name} is rate limiting requests. Try again in a minute.'
         if name in ('APIConnectionError', 'APITimeoutError'):
-            return 'The AI service could not be reached. Check the network connection and proxy settings.'
+            return f'{provider.name} could not be reached. Check the network connection and proxy settings.'
         if name == 'NotFoundError':
-            return 'The configured AI model was not found. Check --ai-model.'
+            return f'The configured {provider.name} model was not found. Check {provider.model_option}.'
         status = getattr(error, 'status_code', None)
-        return f'The AI service request failed{f" (HTTP {status})" if status else ""}: {str(error)[:300]}'
+        return f'The {provider.name} request failed{f" (HTTP {status})" if status else ""}: {str(error)[:300]}'
