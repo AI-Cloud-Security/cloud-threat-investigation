@@ -24,6 +24,9 @@ flowchart TB
     Store --> Signing["Local signing identity"]
     Workflow --> Export["Signed investigation archive"]
     Export --> Verify["Offline trusted-key verification"]
+    Store --> Behaviour["Behaviour baselines (local, read time)"]
+    HTTP -. "optional, on request" .-> AI["AI triage assistant"]
+    AI -. "masked incident data" .-> Claude["Claude API"]
 ```
 
 The browser, API and database share one trusted workstation. The local analyst name is a record label, not an authenticated identity. No cloud execution service sits behind a response approval: the user performs changes externally and records the outcome with a reference.
@@ -62,6 +65,10 @@ The offline verifier requires a caller-selected public key. It checks archive bo
 The browser uses the API documented in the developer guide. It uses separate local HTML/CSS/JavaScript assets without a frontend build or external CDN. Host and Origin checks, a random process token, bounded requests, explicit routes and security headers reduce exposure within the intended local deployment.
 
 Live connections (`connectors/`) pull provider payloads from Amazon SQS and S3, Azure Event Hubs or Google Pub/Sub, convert them with the same adapters, and store them through `InvestigationStore.ingest`. Payloads are acknowledged (SQS, Pub/Sub) or checkpointed (Event Hubs sequence numbers, kept in `connections.sqlite3`) only after storage, giving at-least-once delivery with idempotent re-delivery. Streamed events extend an incident that is still open or awaiting evidence within the incident window; otherwise a new incident is opened, so analyst decisions are never reset. A background scheduler runs due connections; the `connections` CLI runs them headless.
+
+Behaviour baselines (`core/behaviour.py`) compare an incident's events with the same principal's earlier events in other incidents, using only events before the incident starts. The store builds a per-principal index from observations and rebuilds it only when observations change. Results are read-time context, like ATT&CK mapping, and are not part of the signed graph or the score; binding them into evidence would need a new evidence schema.
+
+The optional AI triage assistant (`ai/`) builds a bounded incident payload (up to 200 events and 20 truncated original records), masks identifiers, and sends it to the Claude API with a fixed system prompt that marks the data as untrusted and a JSON schema for the reply. It validates the reply, drops event IDs that are not in the incident, restores identifiers and caches one summary per evidence root. It has no write access: the only effect on the workflow is an optional `ai_assisted` field (model and draft time) on a signed assessment the analyst saves.
 
 MITRE ATT&CK technique context (`core/techniques.py`) is derived from indicators for display and reports; it is deliberately outside the signed graph so mapping updates never change evidence roots. A policy may set `separation_of_duties`, which requires a different analyst name for approval than for the current assessment. The server binds to loopback by default; `--host` and `--allowed-host` exist for container deployment and keep strict Host/Origin checks.
 

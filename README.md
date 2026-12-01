@@ -98,6 +98,27 @@ Provider logs and normalized records are converted and validated, grouped into i
 **Scoring profile (configurable, not a trained model):**
 `10 + 35·public_access + 20·unusual_region + 30·large_read`. The alert threshold is **70**. Scores are transparent risk points, not probabilities.
 
+## AI assistance
+
+Two features help analysts spot and understand threats faster. Neither changes the signed evidence, the risk score or any decision.
+
+| Feature | Runs | Where you see it in the app |
+|---|---|---|
+| **Behaviour baselines** | Always, locally, no external service | **Behaviour compared with history** card on each incident's Overview tab; **New behaviour** badge on inbox cards; **New behaviour** inbox filter |
+| **AI triage summary** (Claude) | Only when enabled, and only when an analyst clicks | **AI assistant: On/Off** button in the top bar (opens what AI does, what is sent and how to enable it); **AI triage summary** card at the top of the Overview tab; **Use as assessment draft**; **AI-assisted** label in the Audit trail |
+
+**Behaviour baselines** compare an incident with the same identity's earlier activity in the workspace and flag first access to a resource, actions never seen before, activity at unusual hours and activity spikes. At least 10 earlier events are needed; with fewer, the incident says so.
+
+**AI triage summaries** send one incident to Claude and return a plain-language summary, points of concern and points suggesting expected activity (each citing event IDs), suggested next checks, a suggested conclusion with confidence and a draft rationale. They are off by default:
+
+```bash
+pip install "cloud-threat-investigation[ai]"
+export ANTHROPIC_API_KEY=...            # PowerShell: $env:ANTHROPIC_API_KEY = "..."
+python run.py --ai-assistant            # Docker: -e CTI_AI_ASSISTANT=1 -e ANTHROPIC_API_KEY=...
+```
+
+Safeguards: tenant, principal, resource, account IDs, IP and email addresses are masked before sending and restored in the reply; log content is treated as untrusted data, the reply must match a fixed schema and cited event IDs are checked; the model has no tools and cannot act; a summary is cached per evidence revision; an assessment saved from an AI draft records the model in the signed audit trail. See the [integration guide](docs/INTEGRATION_GUIDE.md#ai-triage-summaries-optional) and [SECURITY.md](SECURITY.md).
+
 ## Bringing your own data
 
 **Live from your cloud accounts:** install the provider SDK and add a connection under **Connections**:

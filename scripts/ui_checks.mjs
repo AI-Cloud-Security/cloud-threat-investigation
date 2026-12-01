@@ -101,9 +101,15 @@ try {
   check(!element('case-detail').innerHTML.includes('<img'), 'Untrusted analyst text must not create markup.');
   await click('tab', { tab: 'overview' });
   check(element('case-detail').innerHTML.includes('Behaviour compared with history'), 'Overview must show behaviour compared with history.');
-  check(element('case-detail').innerHTML.includes('AI triage summaries are off'), 'Overview must explain that AI summaries are off by default.');
-  vm.runInContext('state.ai = { enabled: true, model: "claude-opus-5-5", redact: true }; renderDetail();', context);
+  check(element('case-detail').innerHTML.includes('AI triage summary') && element('case-detail').innerHTML.includes('How to turn it on'), 'Overview must show the AI card, and how to turn it on when off.');
+  check(element('ai-pill-text').textContent === 'AI assistant: Off', 'Top bar must show that the AI assistant is off.');
+  await click('ai-info');
+  check(element('ai-dialog').open && element('ai-dialog-body').innerHTML.includes('Where AI is used') && element('ai-dialog-body').innerHTML.includes('--ai-assistant'), 'AI dialog must explain where AI is used and how to enable it.');
+  await click('dismiss-ai');
+  vm.runInContext('state.ai = { enabled: true, model: "claude-opus-5-5", redact: true }; renderAiPill(); renderDetail();', context);
+  check(element('ai-pill-text').textContent === 'AI assistant: On', 'Top bar must show that the AI assistant is on.');
   check(element('case-detail').innerHTML.includes('Identifiers are masked before sending'), 'Enabled AI must state what is sent.');
+  check(element('case-detail').innerHTML.indexOf('AI triage summary') < element('case-detail').innerHTML.indexOf('Risk score'), 'AI card must appear at the top of the Overview tab.');
   await click('ai-summary');
   check(element('case-detail').innerHTML.includes('AI-generated · verify before use'), 'AI summary must be labelled as AI-generated.');
   check(!element('case-detail').innerHTML.includes('<b>of payments'), 'AI text must be escaped.');
@@ -112,7 +118,7 @@ try {
   fill('rationale', 'AI draft reviewed: need another source observation.'); await submit('assessment-form');
   check(state().current.case.status === 'needs_evidence', 'Assessment must enter the evidence-collection branch.');
   check(state().current.history.at(-1).payload.data.ai_assisted?.model === 'claude-opus-5-5', 'An AI-assisted assessment must be recorded in the signed audit trail.');
-  vm.runInContext('state.ai = { enabled: false };', context);
+  vm.runInContext('state.ai = { enabled: false }; renderAiPill();', context);
   await click('tab', { tab: 'evidence' });
   const records = await readFile(path.join(root, 'src/cloud_threat/resources/investigation_examples.jsonl'), 'utf8');
   const extra = JSON.parse(records.split('\n')[0]); extra.event_id = 'ui-additional-003';

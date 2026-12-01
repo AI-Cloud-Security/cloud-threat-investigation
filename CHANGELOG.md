@@ -5,6 +5,7 @@
 ### Added
 - Behaviour baselines: each incident is compared with the same principal's earlier activity (first access to a resource, new actions, unusual hours, activity spikes). Shown on the Overview tab, flagged in the inbox and selectable with a **New behaviour** filter. Context only; not part of the signed evidence or score.
 - Optional AI triage summaries with Claude (`--ai-assistant`, `[ai]` extra): summary, points of concern and of expected activity with cited event IDs, next checks, suggested conclusion and a draft rationale. Off by default; identifiers masked before sending; fixed output schema and prompt-injection safeguards; refusal fallback enabled. Assessments saved from an AI draft record the model in the signed audit trail.
+- AI is visible throughout the UI: an **AI assistant: On/Off** button in the top bar opens a dialog explaining where AI is used, what is sent and how to enable it; the AI triage card sits at the top of each incident's Overview tab; AI-assisted audit entries carry a label; the workflow guide covers behaviour and AI.
 
 ### Fixes
 - AWS connections now honour the batch size: messages are received in rounds of up to 10 (the SQS limit) until the batch is full or the queue is empty. Previously each sync read at most 10 messages.

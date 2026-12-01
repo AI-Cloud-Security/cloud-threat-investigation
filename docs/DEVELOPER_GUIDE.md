@@ -10,7 +10,7 @@ Use Python 3.12 or newer. Run `python bootstrap.py --setup-only`, select `.venv`
 
 | Package or module | Responsibility |
 |---|---|
-| `app.py` | Startup, workspace path, bind address, allowed hosts and process lifecycle |
+| `app.py` | Startup, workspace path, bind address, allowed hosts, AI assistant options and process lifecycle |
 | `adapters/` | CloudTrail, Azure, Google Cloud and OCSF conversion to normalized records; `convert` CLI |
 | `connectors/` | Live AWS (S3 + SQS), Azure (Event Hubs) and Google Cloud (Pub/Sub) connectors, connection registry and checkpoints, sync service and scheduler; `connections` CLI |
 | `workflow/imports.py` | File limits, CSV/JSONL/JSON contracts, grouping and default-deny policy |
@@ -21,6 +21,8 @@ Use Python 3.12 or newer. Run `python bootstrap.py --setup-only`, select `.venv`
 | `core/scoring.py` | Feature profile, point score and constrained action enumeration |
 | `core/attribution.py` | Model-agnostic contributions for linear, logistic and tree-ensemble models; `explain` CLI |
 | `core/techniques.py` | MITRE ATT&CK context per indicator (display and report only, outside the signed graph) |
+| `core/behaviour.py` | Behaviour baselines against a principal's earlier events (read-time context, outside the signed graph) |
+| `ai/assistant.py` | Optional Claude triage summaries: payload bounds, identifier masking, prompt, response schema and validation, error mapping |
 | `core/canonical.py` | Restricted canonical encoding, SHA-256 and short identifiers |
 | `core/provenance.py` | Content-addressed dependency graph |
 | `core/signing.py` | Evidence bundle signatures and graph integrity verification |
@@ -78,20 +80,21 @@ All routes bind to loopback. GETs do not mutate investigation state. POSTs requi
 |---|---|
 | GET / | Workspace HTML with process request token |
 | GET /health | Process liveness |
-| GET /api/workspace | Verified case summaries and signing fingerprint |
+| GET /api/workspace | Verified case summaries (with `behaviour_notable` counts), signing fingerprint and AI assistant status (`ai.enabled`, `ai.model`, `ai.redact`) |
 | GET /api/connections | Connections with health, totals and checkpoints, provider names and installed SDKs |
 | POST /api/connections | actor, connection definition; create |
 | POST /api/connections/{id} | actor, connection definition; update (a changed source resets the checkpoint) |
 | POST /api/connections/{id}/sync, /test, /enable, /disable, /delete | actor; sync returns created/updated counts and rejected payloads |
 | GET /api/summary.jsonl | One `investigation-summary-v1` row per case for SIEM or ticketing ingestion |
-| GET /api/cases/{id} | Verified case, evidence, options, history and revision summaries |
+| GET /api/cases/{id} | Verified case, evidence, options, history, revision summaries and `behaviour` context |
 | GET /api/cases/{id}/export | Signed investigation ZIP |
 | GET /api/public-key | Raw 32-byte public key |
 | GET /api/template.csv | Normalized CSV template |
 | GET /api/example-policy | Policy matching the CSV template |
 | POST /api/import | filename, format, content, optional policy, optional adapter_settings, actor |
 | POST /api/examples | actor; optional dataset `normalized` (default, three cases) or `cloudtrail`, `azure`, `gcp` (converted provider samples) |
-| POST /api/cases/{id}/assessment | version, actor, assessment, rationale |
+| POST /api/cases/{id}/assessment | version, actor, assessment, rationale, optional `ai_assisted` {model, generated_at} |
+| POST /api/cases/{id}/ai-summary | actor, optional refresh; returns the AI triage summary (409 when the assistant is off, 502 when the AI service fails) |
 | POST /api/cases/{id}/note | version, actor, note |
 | POST /api/cases/{id}/evidence | version, actor, optional content/format/policy, reason |
 | POST /api/cases/{id}/preview | version, actor, actions array |

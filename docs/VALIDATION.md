@@ -1,5 +1,19 @@
 # Local validation record
 
+## Unreleased (behaviour baselines and AI triage)
+
+Checked on Windows 11 with Python 3.13, Node.js 26 and Microsoft Edge (headless). Local results, not the remote CI matrix.
+
+| Check | Result |
+|---|---|
+| Python tests with all optional SDKs installed | 176 passed, none skipped (includes 11 behaviour tests, 18 AI assistant tests against a fake Claude client, and the real boto3 client against moto) |
+| `node scripts/ui_checks.mjs` | Passed, including behaviour context, the AI status button and dialog, the AI card position, escaping of AI text and the AI draft recorded in the signed audit trail (AI endpoint stubbed) |
+| Real `anthropic` 2.16.0 SDK against a local stand-in server | Request carried the `server-side-fallback-2026-07-01` beta, `fallbacks: "default"`, structured output schema and medium effort on API version 2026-10-21; reply parsed |
+| Browser (headless Edge) | Overview with the AI card off and on, the AI dialog and the behaviour card rendered as intended |
+| `python run.py check`, ruff, repository checks, `compileall` | Passed |
+| Claude API with a real key | Not exercised |
+| Container image | Not built locally (Docker not installed); built in CI |
+
 ## 0.4.0
 
 Checked on Windows 11 with Python 3.13 and cryptography 50.0.2. These are local results, not results from the configured remote CI matrix.

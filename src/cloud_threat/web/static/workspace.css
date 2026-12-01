@@ -440,7 +440,7 @@ label.checkbox input { width: auto; }
 @media (max-width: 600px) { .connection-card { padding: 16px; } .connection-head .badge { margin-left: 50px; } }
 
 /* Behaviour baselines and AI triage */
-.card.behaviour, .card.ai-card { margin-top: 16px; }
+.card.behaviour { margin-top: 16px; }
 .card h3 .badge { margin-left: 6px; vertical-align: middle; }
 .card h4 { margin: 14px 0 6px; font-size: 13px; }
 .signal-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
@@ -448,7 +448,26 @@ label.checkbox input { width: auto; }
 .signal-list li > .icon { margin-top: 2px; color: var(--text-3); flex: none; }
 .signal-list li.notable > .icon { color: var(--warn); }
 .signal-list p { margin: 2px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
+.ai-card { margin: 0 0 18px; padding: 16px 18px; border: 1px solid var(--brand-line); border-radius: var(--radius); background: var(--brand-soft); }
+.ai-card.off { background: var(--panel-2); border-color: var(--border); border-style: dashed; }
+.ai-card h4 { margin: 14px 0 6px; font-size: 13px; }
 .ai-card ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .ai-card ul li { margin: 4px 0; overflow-wrap: anywhere; }
 .ai-card > p { font-size: 13px; overflow-wrap: anywhere; }
-.ai-off { display: flex; align-items: center; gap: 6px; margin-top: 16px; }
+.ai-card .ai-summary { font-size: 14px; color: var(--text); margin-top: 10px; }
+.ai-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ai-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; flex-wrap: wrap; }
+.ai-head h3 > .icon { color: var(--brand); width: 18px; height: 18px; }
+.ai-card.off .ai-head h3 > .icon { color: var(--text-3); }
+.badge.ai { background: var(--brand-soft); color: var(--brand); border-color: var(--brand-line); }
+.badge.ai .icon { width: 12px; height: 12px; }
+.ai-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ai-pill .icon { width: 14px; height: 14px; color: var(--text-3); }
+.ai-pill.on { background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }
+.ai-pill.on .icon { color: var(--brand); }
+.ai-pill:hover { border-color: var(--brand-line); }
+.ai-pill:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+#ai-dialog h3 { margin: 18px 0 6px; font-size: 14px; }
+.ai-uses { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-2); }
+.ai-uses li { margin: 6px 0; }
+#ai-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }

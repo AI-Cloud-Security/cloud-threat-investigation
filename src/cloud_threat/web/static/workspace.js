@@ -75,6 +75,7 @@ async function refresh(selectId = state.selected) {
   const result = await api("/api/workspace");
   state.cases = result.cases;
   state.ai = result.ai || { enabled: false };
+  renderAiPill();
   el("key-short").textContent = result.key_fingerprint.slice(0, 24) + "…";
   el("key-short").title = result.key_fingerprint;
   el("case-count").textContent = state.cases.length;
@@ -172,11 +173,10 @@ function contributionBars(attribution, total) {
 
 function overview() {
   const data = state.current; const item = data.case;
-  return `<div class="two-columns"><section class="card"><h3>Risk score ${severityBadge(data.decision.alert)}</h3><div class="score-line"><span class="score ${data.decision.alert ? "alert" : ""}">${item.risk_points}</span><span class="score-unit">points · alert threshold ${data.decision.threshold}</span></div>${scoreGauge(item.risk_points, data.decision.threshold, data.decision.alert)}<p class="sr-only">${item.risk_points} risk points. Alert threshold ${data.decision.threshold}. ${data.decision.alert ? "Alert raised." : "No alert."}</p><p class="hint">Calculated with a transparent, configured scoring profile. The score is not a probability of compromise and does not replace analyst judgement.</p></section>
+  return `${aiSection()}<div class="two-columns"><section class="card"><h3>Risk score ${severityBadge(data.decision.alert)}</h3><div class="score-line"><span class="score ${data.decision.alert ? "alert" : ""}">${item.risk_points}</span><span class="score-unit">points · alert threshold ${data.decision.threshold}</span></div>${scoreGauge(item.risk_points, data.decision.threshold, data.decision.alert)}<p class="sr-only">${item.risk_points} risk points. Alert threshold ${data.decision.threshold}. ${data.decision.alert ? "Alert raised." : "No alert."}</p><p class="hint">Calculated with a transparent, configured scoring profile. The score is not a probability of compromise and does not replace analyst judgement.</p></section>
     <section class="card"><h3>Score breakdown</h3>${contributionBars(data.attribution, item.risk_points)}<p class="hint">Each indicator adds its configured weight when it is observed in at least one source record.</p></section></div>
     ${techniqueSection(data.techniques || [])}
     ${behaviourSection(data.behaviour)}
-    ${aiSection()}
     ${item.assessment ? `<div class="callout ${item.assessment === "expected" ? "green" : "amber"}">${icon(item.assessment === "expected" ? "check" : "alert")}<div><strong>Assessment: ${escapeHtml(labelFrom(assessmentLabels, item.assessment))}</strong><p>${escapeHtml(item.rationale)}</p></div></div>` : `<div class="callout">${icon("activity")}<div><strong>Recommended next step</strong><p>Review the source events on the Evidence tab, then record whether the activity is expected, requires more evidence or indicates a threat.</p></div></div>`}
     ${item.status === "closed" ? `<div class="callout green">${icon("lock")}<div>This investigation is closed and read-only.</div></div>` : item.approval ? `<div class="callout">${icon("activity")}<div>A response has been approved. Continue on the Response tab, or add evidence on the Evidence tab to start a new assessment.</div></div>` : `<form id="assessment-form" class="form-card"><h3>${item.assessment ? "Update assessment" : "Record assessment"}</h3><p class="hint">The conclusion and rationale are signed into the audit trail.</p><label for="assessment">Conclusion</label><select id="assessment" required><option value="">Select a conclusion</option><option value="expected">Expected activity</option><option value="needs_evidence">More evidence required</option><option value="threat">Suspected threat</option></select><label for="rationale">Rationale</label><textarea id="rationale" maxlength="4000" required placeholder="Summarize the evidence and context that support this conclusion."></textarea><button class="primary" type="submit">Save assessment</button></form>`}
     ${item.status === "closed" ? "" : `<form id="note-form" class="form-card"><h3>Investigation note</h3><label class="sr-only" for="investigation-note">Investigation note</label><textarea id="investigation-note" maxlength="4000" required placeholder="Context, open questions or external references."></textarea><button class="secondary" type="submit">Add note</button></form>`}`;
@@ -194,21 +194,54 @@ function behaviourSection(context) {
   return `<section class="card behaviour"><h3>Behaviour compared with history ${context.notable ? `<span class="badge amber">${plural(context.notable, "change")}</span>` : ""}</h3>${items}<p class="hint">${basis} Context only: not part of the signed evidence or the risk score.</p></section>`;
 }
 
+const sparkle = () => icon("sparkle");
+
+function renderAiPill() {
+  const pill = el("ai-pill");
+  pill.className = `ai-pill ${state.ai.enabled ? "on" : "off"}`;
+  el("ai-pill-text").textContent = `AI assistant: ${state.ai.enabled ? "On" : "Off"}`;
+}
+
+function aiDialogBody() {
+  const ai = state.ai;
+  const status = ai.enabled
+    ? `<div class="callout green">${sparkle()}<div><strong>On · ${escapeHtml(ai.model)}</strong><p>Identifiers are ${ai.redact ? "masked before sending" : "sent unmasked"}. Open an incident and use <strong>Generate AI summary</strong> at the top of the Overview tab.</p></div></div>`
+    : `<div class="callout">${sparkle()}<div><strong>Off</strong><p>No incident data is sent anywhere. An administrator can turn the assistant on when starting the workspace.</p></div></div>`;
+  return `${status}
+    <h3>Where AI is used</h3>
+    <ul class="ai-uses">
+      <li><strong>AI triage summary</strong> (Overview tab, top): a plain-language explanation of the incident, points of concern and points suggesting expected activity with the event IDs they rely on, suggested next checks and a suggested conclusion.</li>
+      <li><strong>Assessment draft</strong>: copies the suggested conclusion and rationale into the assessment form for you to edit. The signed audit trail records that the assessment was AI-assisted and which model was used.</li>
+      <li><strong>Audit trail</strong>: AI-assisted entries carry an <span class="badge ai">AI-assisted</span> label.</li>
+    </ul>
+    <h3>What AI never does</h3>
+    <p class="hint">It never changes the risk score, status, approvals or evidence, and it cannot take actions. Behaviour baselines are calculated locally without AI.</p>
+    <h3>What is sent, and when</h3>
+    <p class="hint">Only when an analyst clicks <strong>Generate AI summary</strong>: that incident's events (up to 200), indicators, score breakdown, ATT&amp;CK and behaviour context and up to 20 original records, to the Claude API. Tenant, principal, resource, account IDs, IP and email addresses are masked by default. A summary is reused for the same evidence revision.</p>
+    ${ai.enabled ? "" : `<h3>Turn it on</h3><pre>pip install "cloud-threat-investigation[ai]"
+$env:ANTHROPIC_API_KEY = "&lt;your key&gt;"
+python run.py --ai-assistant</pre><p class="hint">The second line is for PowerShell; on macOS or Linux use <code>export ANTHROPIC_API_KEY=...</code>. In Docker: <code>-e CTI_AI_ASSISTANT=1 -e ANTHROPIC_API_KEY=...</code>. Use an Anthropic organization approved for your log data. See the integration guide for options.</p>`}`;
+}
+
 function aiSection() {
   const item = state.current.case;
-  if (!state.ai.enabled) return `<p class="hint ai-off">${icon("activity")} AI triage summaries are off. An administrator can enable them with <code>--ai-assistant</code>; incident data is then sent to the Claude API.</p>`;
+  if (!state.ai.enabled) {
+    return `<section class="ai-card off"><div class="ai-head"><h3>${sparkle()}AI triage summary <span class="badge">Off</span></h3><button class="secondary" data-action="ai-info">How to turn it on</button></div><p class="hint">Claude can explain this incident in plain language, point to the events that matter, suggest next checks and draft your assessment. It is off, so no data leaves this workstation.</p></section>`;
+  }
   const notice = `Sends this incident's events to the Claude API (${escapeHtml(state.ai.model)}). ${state.ai.redact ? "Identifiers are masked before sending." : "Identifiers are sent unmasked."}`;
   const summary = state.aiSummary;
-  if (!summary) return `<section class="card ai-card"><h3>AI triage summary</h3><p class="hint">${notice}</p><button class="secondary" data-action="ai-summary">${icon("activity")}Generate AI summary</button></section>`;
+  if (!summary) {
+    return `<section class="ai-card"><div class="ai-head"><h3>${sparkle()}AI triage summary</h3><button class="primary" data-action="ai-summary">${sparkle()}Generate AI summary</button></div><p class="hint">${notice} The summary is advisory; you make the decision.</p></section>`;
+  }
   const points = (list) => list.length ? `<ul>${list.map((entry) => `<li>${escapeHtml(entry.point)}${entry.event_ids.length ? ` <span class="subtle mono">${entry.event_ids.map(escapeHtml).join(", ")}</span>` : ""}</li>`).join("")}</ul>` : `<p class="subtle">None identified.</p>`;
   const canDraft = item.status !== "closed" && !item.approval;
-  return `<section class="card ai-card"><h3>AI triage summary <span class="badge">AI-generated · verify before use</span></h3>
-    <p>${escapeHtml(summary.summary)}</p>
+  return `<section class="ai-card"><div class="ai-head"><h3>${sparkle()}AI triage summary <span class="badge ai">AI-generated · verify before use</span></h3><button class="secondary" data-action="ai-summary" data-refresh="1">Regenerate</button></div>
+    <p class="ai-summary">${escapeHtml(summary.summary)}</p>
     <p><strong>Suggested conclusion:</strong> ${escapeHtml(labelFrom(assessmentLabels, summary.suggested_conclusion))} <span class="subtle">(${escapeHtml(summary.confidence)} confidence)</span></p>
     <div class="two-columns"><div><h4>Points of concern</h4>${points(summary.suspicious_points)}</div><div><h4>Points suggesting expected activity</h4>${points(summary.benign_points)}</div></div>
     ${summary.next_checks.length ? `<h4>Suggested next checks</h4><ul>${summary.next_checks.map((check) => `<li>${escapeHtml(check)}</li>`).join("")}</ul>` : ""}
     <p class="hint">${escapeHtml(summary.model)} · ${escapeHtml(date(summary.generated_at))} · based on ${summary.events_included} of ${plural(summary.events_total, "event")}${summary.redacted ? " · identifiers masked" : ""}. The AI can be wrong; check each point against the evidence.</p>
-    <div class="actions">${canDraft ? `<button class="secondary" data-action="ai-use">${icon("check")}Use as assessment draft</button>` : ""}<button class="secondary" data-action="ai-summary" data-refresh="1">Regenerate</button></div></section>`;
+    ${canDraft ? `<div class="actions"><button class="primary" data-action="ai-use">${icon("check")}Use as assessment draft</button></div>` : ""}</section>`;
 }
 
 function indicator(value) {
@@ -265,7 +298,7 @@ function exportSection() {
 }
 
 function historyView() {
-  return `<h3>Audit trail</h3><p class="hint">Each entry is signed and linked to the previous entry by hash. Analyst names are self-asserted on this workstation.</p><ol class="activity">${[...state.current.history].reverse().map((entry) => { const event = entry.payload; const summary = event.data.note || event.data.rationale || event.data.reason || (event.kind === "imported" ? `Imported ${plural(event.data.records, "source record")} from ${event.data.filename}.` : event.kind === "response_previewed" ? `${actionList(event.data.preview.actions)}: projected score ${event.data.preview.risk_points}.` : `Recorded against evidence revision ${event.state.revision}.`); return `<li><time>${escapeHtml(date(event.occurred_at))}</time><strong>${escapeHtml(labelFrom(historyLabels, event.kind))} <span class="actor">· ${escapeHtml(event.actor)}</span>${event.data.ai_assisted ? ` <span class="badge">AI-assisted · ${escapeHtml(event.data.ai_assisted.model)}</span>` : ""}</strong><p>${escapeHtml(summary)}</p><details><summary>Signed entry</summary><pre>${pretty(entry)}</pre></details></li>`; }).join("")}</ol>`;
+  return `<h3>Audit trail</h3><p class="hint">Each entry is signed and linked to the previous entry by hash. Analyst names are self-asserted on this workstation.</p><ol class="activity">${[...state.current.history].reverse().map((entry) => { const event = entry.payload; const summary = event.data.note || event.data.rationale || event.data.reason || (event.kind === "imported" ? `Imported ${plural(event.data.records, "source record")} from ${event.data.filename}.` : event.kind === "response_previewed" ? `${actionList(event.data.preview.actions)}: projected score ${event.data.preview.risk_points}.` : `Recorded against evidence revision ${event.state.revision}.`); return `<li><time>${escapeHtml(date(event.occurred_at))}</time><strong>${escapeHtml(labelFrom(historyLabels, event.kind))} <span class="actor">· ${escapeHtml(event.actor)}</span>${event.data.ai_assisted ? ` <span class="badge ai">${sparkle()}AI-assisted · ${escapeHtml(event.data.ai_assisted.model)}</span>` : ""}</strong><p>${escapeHtml(summary)}</p><details><summary>Signed entry</summary><pre>${pretty(entry)}</pre></details></li>`; }).join("")}</ol>`;
 }
 
 async function fileData(inputId, sourceFormat = "auto") {
@@ -370,6 +403,8 @@ document.addEventListener("click", async (event) => {
       el("import-dialog").showModal();
     } else if (action === "dismiss-import") el("import-dialog").close();
     else if (action === "help") el("help-dialog").showModal();
+    else if (action === "ai-info") { el("ai-dialog-body").innerHTML = aiDialogBody(); el("ai-dialog").showModal(); }
+    else if (action === "dismiss-ai") el("ai-dialog").close();
     else if (action === "dismiss-help") el("help-dialog").close();
     else if (action === "select") { state.tab = "overview"; state.preview = null; await loadCase(target.dataset.id); message(""); }
     else if (action === "tab") { state.tab = target.dataset.tab; renderDetail(); }

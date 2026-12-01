@@ -6,7 +6,9 @@ The analyst brings a set of security records to investigate an identity's access
 flowchart TD
     Start["Open empty workspace"] --> Import["Import records or provider logs, with optional policy"]
     Import --> Inbox["Select an incident"]
-    Inbox --> Review["Review source timeline and score"]
+    Inbox --> Review["Review source timeline, score and behaviour compared with history"]
+    Review -.->|Optional, if enabled| AI["AI triage summary and assessment draft"]
+    AI -.-> Assess
     Review --> Assess{"Analyst assessment"}
     Assess -->|Expected activity| Expected["Record expected-activity rationale"]
     Assess -->|More evidence required| Evidence["Attach records or updated policy"]
@@ -26,6 +28,8 @@ flowchart TD
     Close --> Export
     Export --> Verify["Verify against separately trusted public key"]
 ```
+
+Behaviour compared with history is calculated locally for every incident. The AI triage summary is optional (dotted path): it appears only when the workspace runs with the AI assistant on, and the analyst still records the assessment. An assessment saved from an AI draft is marked as AI-assisted in the signed audit trail.
 
 A suspected threat may also be escalated directly with a handoff reference. The diagram shows the primary paths. Open cases can be exported as interim snapshots. Closed cases are read-only, and every evidence revision and recorded workflow action remains available.
 

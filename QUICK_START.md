@@ -26,7 +26,7 @@ To explore the screens first, click **Normalized sample** under **Explore with s
 For the highest-risk incident:
 
 1. Select **Large read of a publicly exposed resource from an unusual region** (principal `service-payments`, resource `storage-invoices`). It opens automatically after the import.
-2. On the **Overview** tab, review the 95-point score and its breakdown. On the **Evidence** tab, inspect the event timeline and source records.
+2. On the **Overview** tab, review the 95-point score, its breakdown and **Behaviour compared with history**. On the **Evidence** tab, inspect the event timeline and source records. If the AI assistant is on (top bar shows **AI assistant: On**), click **Generate AI summary** at the top of the Overview tab for a plain-language explanation and a draft assessment.
 3. Record the assessment **Suspected threat** with a rationale.
 4. On the **Response** tab, select **Disable public access** and click **Preview response**. The projected score is 60.
 5. Enter an approval rationale and click **Approve response**.
