@@ -4,6 +4,7 @@ import hashlib
 import itertools
 import json
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -44,6 +45,9 @@ class InvestigationStore:
         self.path = self.workspace / 'investigations.sqlite3'
         # case_id -> digest of the stored bytes that last passed full verification.
         self._verified: dict[str, bytes] = {}
+        # Serializes the find-or-create step of ingest so concurrent connector syncs
+        # cannot open two incidents for the same tenant, principal and resource.
+        self._ingest_lock = threading.Lock()
         with self.transaction() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS schema_info(version INTEGER NOT NULL);
@@ -222,27 +226,32 @@ class InvestigationStore:
         actor = required_text(actor, 'Connector name', 100)
         groups = group_records(records)
         cutoff = datetime.now(timezone.utc) - timedelta(hours=window_hours)
-        summary = {'created': 0, 'updated': 0, 'unchanged': 0, 'case_ids': []}
+        summary: dict[str, Any] = {'created': 0, 'updated': 0, 'unchanged': 0, 'case_ids': []}
         for (tenant, principal, resource), items in groups.items():
-            content = b'\n'.join(items) + b'\n'
-            target = self._appendable_case(tenant, principal, resource, cutoff)
-            if target is not None:
-                known = self._event_bytes(target['id'])
-                if all(known.get(normalize(item)['event_id']) == item for item in items):
-                    summary['unchanged'] += 1
-                    summary['case_ids'].append(target['id'])
-                    continue
-                self.add_evidence(target['id'], target['version'], actor, content, 'jsonl', None,
-                                  f"New events received from {source.get('connection', 'a connector')}.", source=source)
-                summary['updated'] += 1
-                summary['case_ids'].append(target['id'])
-                continue
-            selected = policy if policy is not None and policy.get('tenant') == tenant else None
-            result = self.import_records(content, 'jsonl', actor, source.get('reference', 'connector'), selected, source=source)
-            summary['created'] += result['created']
-            summary['unchanged'] += result['reused']
-            summary['case_ids'].extend(result['case_ids'])
+            with self._ingest_lock:
+                self._ingest_group(tenant, principal, resource, items, actor, source, policy, cutoff, summary)
         return summary
+
+    def _ingest_group(self, tenant: str, principal: str, resource: str, items: list[bytes], actor: str,
+                      source: dict, policy: dict | None, cutoff: datetime, summary: dict[str, Any]) -> None:
+        content = b'\n'.join(items) + b'\n'
+        target = self._appendable_case(tenant, principal, resource, cutoff)
+        if target is not None:
+            known = self._event_bytes(target['id'])
+            if all(known.get(normalize(item)['event_id']) == item for item in items):
+                summary['unchanged'] += 1
+                summary['case_ids'].append(target['id'])
+                return
+            self.add_evidence(target['id'], target['version'], actor, content, 'jsonl', None,
+                              f"New events received from {source.get('connection', 'a connector')}.", source=source)
+            summary['updated'] += 1
+            summary['case_ids'].append(target['id'])
+            return
+        selected = policy if policy is not None and policy.get('tenant') == tenant else None
+        result = self.import_records(content, 'jsonl', actor, source.get('reference', 'connector'), selected, source=source)
+        summary['created'] += result['created']
+        summary['unchanged'] += result['reused']
+        summary['case_ids'].extend(result['case_ids'])
 
     def _appendable_case(self, tenant: str, principal: str, resource: str, cutoff: datetime) -> dict | None:
         with self.transaction() as db:

@@ -6,6 +6,7 @@
 - AWS connections now honour the batch size: messages are received in rounds of up to 10 (the SQS limit) until the batch is full or the queue is empty. Previously each sync read at most 10 messages.
 - An unreadable AWS queue message (not JSON, malformed, missing or inaccessible object, invalid gzip, over 16 MiB) is reported as a rejected payload and left for retry or the dead-letter queue instead of failing the whole sync.
 - A sync interrupted by a service stop no longer shows as "Syncing" forever: on start, the scheduler marks it as failed with an explanation, and the next sync re-reads the unacknowledged data.
+- Concurrent connector syncs can no longer open two incidents for the same tenant, principal and resource.
 - Streamed events extend an open incident while it has activity (import, new events or an analyst note) within the incident window, so ongoing activity is no longer split into a new incident every window; previously the window counted from creation.
 - Unexpected missing-field or type errors in API requests are logged with a traceback instead of being reported only as invalid input.
 
@@ -18,6 +19,8 @@
 - Shared SQLite and clock helpers for the investigation store and connection registry.
 - Ruff lint job in CI (pyflakes, syntax and bugbear rules); connector SDKs and moto pinned in `requirements-connectors.txt`.
 - Signature tests assert `InvalidSignature` instead of any exception.
+- Container image built from a digest-pinned base image with connector SDKs constrained to the versions tested in CI.
+- GitHub Actions pinned to commit SHAs; Dependabot proposes weekly updates for pip, Actions and the base image.
 
 ## 0.4.0
 

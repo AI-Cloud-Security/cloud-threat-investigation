@@ -1,7 +1,7 @@
-# Pinned provider SDKs and the AWS mock used by the connector test job in CI.
-# Update deliberately and re-run: python -m unittest -v tests.test_connectors
+# Pinned provider SDKs, used as constraints for the container image and
+# installed by the connector test job in CI. No extras here: pip constraint files
+# do not allow them. Update deliberately and re-run the connector tests.
 boto3==1.44.17
-moto[s3,sqs]==5.2.6
 azure-eventhub==5.15.1
 azure-identity==1.27.0
 google-cloud-pubsub==2.44.0

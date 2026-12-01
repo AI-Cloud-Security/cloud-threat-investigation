@@ -4,7 +4,8 @@
 #         Pass cloud credentials for live connections through the provider's usual environment
 #         variables or a mounted read-only credentials file, never through image layers.
 # Open:   http://127.0.0.1:8765
-FROM python:3.12-slim
+# Pinned by digest for reproducible builds; Dependabot proposes updates.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -14,10 +15,11 @@ RUN useradd --create-home --uid 10001 analyst \
     && mkdir /workspace && chown analyst:analyst /workspace
 
 WORKDIR /app
-COPY requirements.txt pyproject.toml MANIFEST.in README.md ./
+COPY requirements.txt requirements-connectors.txt pyproject.toml MANIFEST.in README.md ./
 COPY src ./src
-# Connector SDKs (boto3, azure-eventhub, azure-identity, google-cloud-pubsub) are included.
-RUN pip install -r requirements.txt && pip install ".[connectors]"
+# Connector SDKs (boto3, azure-eventhub, azure-identity, google-cloud-pubsub) are included,
+# at the versions pinned in requirements-connectors.txt and tested in CI.
+RUN pip install -r requirements.txt && pip install ".[connectors]" -c requirements-connectors.txt
 
 USER analyst
 VOLUME ["/workspace"]

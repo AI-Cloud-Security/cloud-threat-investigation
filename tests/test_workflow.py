@@ -5,6 +5,7 @@ from contextlib import closing
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import zipfile
@@ -149,6 +150,32 @@ class WorkflowTests(unittest.TestCase):
             self.store.note(case_id, detail['case']['version'], self.actor, 'Checked the access logs.')
             self.store.list_cases(); self.store.list_cases()
             self.assertEqual(verify.call_count, 1)
+
+    def test_concurrent_ingest_opens_one_incident_per_entity(self):
+        def record(event_id):
+            return json.dumps({'tenant': 'tenant-a', 'event_id': event_id, 'timestamp': '2026-10-31T12:00:00Z',
+                               'principal': 'svc', 'resource': 'bucket', 'action': 'read',
+                               'public_access': 1, 'unusual_region': 0, 'large_read': 0}).encode()
+        lookup = self.store._appendable_case
+
+        def slow_lookup(*args):
+            found = lookup(*args)
+            threading.Event().wait(0.3)  # widen the find-then-create gap
+            return found
+
+        errors = []
+        def ingest(event_id):
+            try:
+                self.store.ingest([record(event_id)], 'Connector: test', {'connection': event_id})
+            except Exception as error:  # surfaced by the assertion below
+                errors.append(error)
+        with mock.patch.object(self.store, '_appendable_case', side_effect=slow_lookup):
+            threads = [threading.Thread(target=ingest, args=(name,)) for name in ('evt-a', 'evt-b')]
+            for thread in threads: thread.start()
+            for thread in threads: thread.join(10)
+        self.assertEqual(errors, [])
+        cases = self.store.list_cases()
+        self.assertEqual([(case['principal'], case['revision']) for case in cases], [('svc', 2)])
 
     def test_source_record_tampering_detected_after_cached_read(self):
         detail = self.imported(); case_id = detail['case']['id']

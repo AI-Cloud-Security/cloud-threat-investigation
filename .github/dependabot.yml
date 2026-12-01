@@ -1,0 +1,22 @@
+# Weekly update proposals for Python dependencies, GitHub Actions (pinned to
+# commit SHAs) and the container base image (pinned by digest).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      connector-sdks:
+        patterns: ["boto3", "moto", "azure-*", "google-cloud-*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
