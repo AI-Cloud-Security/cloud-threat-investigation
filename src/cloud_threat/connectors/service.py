@@ -84,8 +84,8 @@ class ConnectorService:
             pulled = connector.pull(connection['state']['cursor'], connection['max_items'])
             settings = load_config(connection['adapter_settings'])
             records: list[bytes] = []
-            failed_tokens: set[Any] = set()
-            rejected: list[str] = []
+            failed_tokens: set[Any] = {token for token, _ in pulled.rejected}
+            rejected: list[str] = [reason for _, reason in pulled.rejected]
             for payload in pulled.payloads:
                 try:
                     records.extend(encode(record) for record in convert(payload.content, connector.source_format, settings))

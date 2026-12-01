@@ -39,10 +39,15 @@ def s3_message(bucket, key):
 
 
 class FakeSqsS3:
-    """SQS redelivers every message until it is deleted; S3 serves stored objects."""
+    """SQS redelivers every message until it is deleted; S3 serves stored objects.
+
+    Received messages stay hidden (in flight) for the rest of a sync. A new sync
+    starts with a long poll (wait_seconds > 0), by which time the visibility
+    timeout of undeleted messages is treated as expired.
+    """
 
     def __init__(self):
-        self.messages, self.objects, self.deleted = [], {}, []
+        self.messages, self.objects, self.deleted, self.inflight, self.calls = [], {}, [], set(), []
 
     def add(self, body):
         receipt = f'r{len(self.messages)}'
@@ -50,7 +55,12 @@ class FakeSqsS3:
         return receipt
 
     def receive(self, max_messages, wait_seconds):
-        return [m for m in self.messages if m['receipt'] not in self.deleted][:max_messages]
+        self.calls.append(max_messages)
+        if wait_seconds:
+            self.inflight.clear()
+        batch = [m for m in self.messages if m['receipt'] not in self.deleted and m['id'] not in self.inflight][:max_messages]
+        self.inflight.update(m['id'] for m in batch)
+        return batch
 
     def get_object(self, bucket, key):
         return self.objects[(bucket, key)]
@@ -191,10 +201,51 @@ class AwsConnectorTests(ConnectorTestCase):
     def test_oversized_gzip_is_rejected_without_full_inflation(self):
         connection = self.aws()
         self.sqs.objects[('b', 'huge.json.gz')] = gzip.compress(b' ' * (17 * 1024 * 1024))
-        self.sqs.add(s3_message('b', 'huge.json.gz'))
-        with self.assertRaisesRegex(ConnectorError, '16 MiB'):
-            self.service.sync(connection['id'])
-        self.assertEqual(self.registry.get(connection['id'])['state']['status'], 'error')
+        huge = self.sqs.add(s3_message('b', 'huge.json.gz'))
+        result = self.service.sync(connection['id'])
+        self.assertIn('16 MiB', result['rejected'][0])
+        self.assertNotIn(huge, self.sqs.deleted)
+        self.assertEqual(self.registry.get(connection['id'])['state']['status'], 'warning')
+
+    def test_batch_size_is_honoured_beyond_the_sqs_limit_of_ten(self):
+        connection = self.aws(max_items=25)
+        records = CLOUDTRAIL['Records'][:1]
+        receipts = [self.trail_file(f'f{index}.json.gz', records) for index in range(30)]
+        result = self.service.sync(connection['id'])
+        self.assertEqual(result['payloads'], 25)
+        self.assertEqual(self.sqs.calls, [10, 10, 5])
+        self.assertEqual(sorted(self.sqs.deleted), sorted(receipts[:25]))
+        self.assertEqual(self.service.sync(connection['id'])['payloads'], 5)
+
+    def test_sync_stops_when_the_queue_is_empty(self):
+        connection = self.aws()
+        self.trail_file('only.json.gz', CLOUDTRAIL['Records'][:1])
+        self.assertEqual(self.service.sync(connection['id'])['payloads'], 1)
+        self.assertEqual(self.sqs.calls, [10, 10])
+
+    def test_unreadable_messages_do_not_block_the_batch(self):
+        connection = self.aws()
+        not_json = self.sqs.add('not json')
+        missing = self.sqs.add(s3_message('b', 'deleted.json.gz'))
+        malformed = self.sqs.add(json.dumps({'Records': [{'s3': {'bucket': {}}}]}))
+        good = self.trail_file('good.json.gz', CLOUDTRAIL['Records'][:1])
+        result = self.service.sync(connection['id'])
+        self.assertEqual((result['payloads'], result['created']), (1, 1))
+        self.assertEqual(self.sqs.deleted, [good])
+        self.assertEqual(len(result['rejected']), 3)
+        self.assertIn('s3://b/deleted.json.gz could not be read', result['rejected'][1])
+        state = self.registry.get(connection['id'])['state']
+        self.assertEqual((state['status'], state['payloads_rejected']), ('warning', 3))
+        for receipt in (not_json, missing, malformed):
+            self.assertNotIn(receipt, self.sqs.deleted)
+
+    def test_failed_file_holds_back_its_whole_message(self):
+        connection = self.aws()
+        self.sqs.objects[('trail-bucket', 'k1.json.gz')] = gzip.compress(json.dumps({'Records': CLOUDTRAIL['Records'][:1]}).encode())
+        receipt = self.sqs.add(json.dumps({'s3Bucket': 'trail-bucket', 's3ObjectKey': ['k1.json.gz', 'k2.json.gz']}))
+        result = self.service.sync(connection['id'])
+        self.assertEqual((result['payloads'], len(result['rejected'])), (0, 1))
+        self.assertNotIn(receipt, self.sqs.deleted)
 
     def test_redelivery_is_idempotent(self):
         connection = self.aws()

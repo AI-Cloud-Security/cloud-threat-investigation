@@ -33,10 +33,16 @@ class Payload:
 
 @dataclass
 class PullResult:
-    """Payloads to import, tokens to acknowledge without import, and the next cursor."""
+    """Payloads to import, tokens to acknowledge without import, and the next cursor.
+
+    ``rejected`` holds (token, reason) pairs for items that could not be read.
+    They are reported and left unacknowledged so the provider retries them (or
+    moves them to a dead-letter queue) without blocking the rest of the batch.
+    """
     payloads: list[Payload] = field(default_factory=list)
     skipped: list[Any] = field(default_factory=list)
     cursor: dict[str, Any] = field(default_factory=dict)
+    rejected: list[tuple[Any, str]] = field(default_factory=list)
 
 
 class Connector(ABC):

@@ -46,6 +46,8 @@ class InvestigationStore:
         self.key = load_identity(self.workspace)
         self.public_key = public_bytes(self.key)
         self.path = self.workspace / 'investigations.sqlite3'
+        # case_id -> digest of the stored bytes that last passed full verification.
+        self._verified: dict[str, bytes] = {}
         with self.transaction() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS schema_info(version INTEGER NOT NULL);
@@ -73,6 +75,7 @@ class InvestigationStore:
                     BEGIN SELECT RAISE(ABORT,'Investigation history is append-only'); END;
                 CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON history
                     BEGIN SELECT RAISE(ABORT,'Investigation history is append-only'); END;
+                CREATE INDEX IF NOT EXISTS cases_by_entity ON cases(tenant, principal, resource);
             ''')
             version = db.execute('SELECT version FROM schema_info').fetchone()
             if version is None:
@@ -107,12 +110,41 @@ class InvestigationStore:
         db.execute('INSERT INTO history VALUES(?,?,?)', (case_id, sequence, canonical(document).decode()))
 
     def _load(self, db, case_id: str) -> tuple[dict, dict, dict, list, list[bytes]]:
+        """Read an incident and verify its signed history, evidence and source records.
+
+        Full verification is repeated only when the stored bytes differ from the
+        last verified copy, so any modification is still detected on the next read.
+        """
         row = db.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone()
         if row is None:
             raise NotFoundError('Investigation not found.')
-        state, policy = json.loads(row['state']), json.loads(row['policy'])
-        entries = [json.loads(item['document']) for item in db.execute(
+        documents = [item['document'] for item in db.execute(
             'SELECT document FROM history WHERE case_id=? ORDER BY sequence', (case_id,))]
+        state, policy = json.loads(row['state']), json.loads(row['policy'])
+        revision = db.execute('SELECT bundle FROM revisions WHERE case_id=? AND number=?',
+                              (case_id, state['revision'])).fetchone()
+        raw = [bytes(item['raw']) for item in db.execute(
+            'SELECT raw FROM observations WHERE case_id=? ORDER BY event_id', (case_id,))]
+        stored = self._stored_digest(row, documents, revision, raw)
+        entries = [json.loads(document) for document in documents]
+        if revision is not None and self._verified.get(case_id) == stored:
+            return state, policy, json.loads(revision['bundle']), entries, raw
+        self._verified.pop(case_id, None)
+        self._verify(case_id, state, policy, entries, revision, raw)
+        self._verified[case_id] = stored
+        return state, policy, json.loads(revision['bundle']), entries, raw
+
+    @staticmethod
+    def _stored_digest(row, documents: list[str], revision, raw: list[bytes]) -> bytes:
+        hasher = hashlib.sha256()
+        parts = [row['id'], row['tenant'], row['principal'], row['resource'], row['initial_root'],
+                 row['state'], row['policy'], *documents, revision['bundle'] if revision else '']
+        for part in [*(item.encode('utf8') for item in parts), b'\x00raw', *raw]:
+            hasher.update(len(part).to_bytes(8, 'big'))
+            hasher.update(part)
+        return hasher.digest()
+
+    def _verify(self, case_id: str, state: dict, policy: dict, entries: list, revision, raw: list[bytes]) -> None:
         previous = None
         for index, document in enumerate(entries, start=1):
             payload = verify_document(document, self.public_key)
@@ -121,8 +153,6 @@ class InvestigationStore:
             previous = digest(document)
         if not entries or canonical(entries[-1]['payload']['state']) != canonical(state):
             raise ValueError('Incident state does not match signed history')
-        revision = db.execute('SELECT bundle FROM revisions WHERE case_id=? AND number=?',
-                              (case_id, state['revision'])).fetchone()
         if revision is None:
             raise ValueError('Missing evidence revision')
         bundle = json.loads(revision['bundle'])
@@ -133,12 +163,9 @@ class InvestigationStore:
         bound_policy = next(node['data'] for node in nodes if node['kind'] == 'policy')
         if canonical(bound_policy) != canonical(policy):
             raise ValueError('Policy does not match signed evidence')
-        raw = [bytes(item['raw']) for item in db.execute(
-            'SELECT raw FROM observations WHERE case_id=? ORDER BY event_id', (case_id,))]
         bound_raw = [base64.b64decode(node['data']['bytes_b64']) for node in nodes if node['kind'] == 'raw']
         if sorted(raw) != sorted(bound_raw):
             raise ValueError('Source records do not match signed evidence')
-        return state, policy, bundle, entries, raw
 
     @staticmethod
     def _check_version(state: dict, expected: Any) -> None:
@@ -234,12 +261,13 @@ class InvestigationStore:
 
     def _appendable_case(self, tenant: str, principal: str, resource: str, cutoff: datetime) -> dict | None:
         with self.transaction() as db:
-            rows = db.execute('SELECT id FROM cases WHERE tenant=? AND principal=? AND resource=? ORDER BY rowid DESC',
+            rows = db.execute('SELECT id, state FROM cases WHERE tenant=? AND principal=? AND resource=? ORDER BY rowid DESC',
                               (tenant, principal, resource)).fetchall()
             for row in rows:
-                state = self._load(db, row['id'])[0]
-                if state['status'] in self.APPENDABLE and datetime.fromisoformat(state['created_at']) >= cutoff:
-                    return state
+                # Filter on the stored state first; fully verify only the selected incident.
+                stored = json.loads(row['state'])
+                if stored['status'] in self.APPENDABLE and datetime.fromisoformat(stored['created_at']) >= cutoff:
+                    return self._load(db, row['id'])[0]
         return None
 
     def _event_bytes(self, case_id: str) -> dict[str, bytes]:

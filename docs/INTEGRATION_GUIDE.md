@@ -162,7 +162,7 @@ Grant read-only access, scoped to the log source only.
 
 ### AWS setup (CloudTrail → S3 → SQS)
 
-1. Create an SQS queue (for example `cloudtrail-events`) with a **dead-letter queue** (`maxReceiveCount` of 5).
+1. Create an SQS queue (for example `cloudtrail-events`) with a **dead-letter queue** (`maxReceiveCount` of 5). Messages that cannot be read (missing objects, access denied, malformed notifications) are reported on the connection and left on the queue without blocking the rest of the batch; the dead-letter queue keeps them from being retried indefinitely. Set the queue's visibility timeout above the time a sync takes (5 minutes is ample for the default batch size of 100), because messages are deleted only after the whole batch is stored.
 2. On the CloudTrail bucket, add an event notification for `s3:ObjectCreated:*` with prefix `AWSLogs/` that targets the queue. Alternatively, use CloudTrail's own SNS notification subscribed to the queue, or an EventBridge rule; all three formats are supported.
 3. Allow S3 to send to the queue (queue policy) and give the workspace identity this policy:
 

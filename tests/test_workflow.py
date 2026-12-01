@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
@@ -137,6 +138,23 @@ class WorkflowTests(unittest.TestCase):
             changed = dict(detail['case'], risk_points=0)
             db.execute('UPDATE cases SET state=? WHERE id=?', (json.dumps(changed), detail['case']['id']))
         with self.assertRaises(ValueError): self.store.detail(detail['case']['id'])
+
+    def test_verified_incidents_are_not_reverified_until_changed(self):
+        detail = self.imported(); case_id = detail['case']['id']
+        with mock.patch.object(self.store, '_verify', wraps=self.store._verify) as verify:
+            self.store.list_cases(); self.store.detail(case_id)
+            self.assertEqual(verify.call_count, 0)
+            self.store.note(case_id, detail['case']['version'], self.actor, 'Checked the access logs.')
+            self.store.list_cases(); self.store.list_cases()
+            self.assertEqual(verify.call_count, 1)
+
+    def test_source_record_tampering_detected_after_cached_read(self):
+        detail = self.imported(); case_id = detail['case']['id']
+        self.store.list_cases()
+        with closing(sqlite3.connect(self.store.path)) as db, db:
+            db.execute('UPDATE observations SET raw=? WHERE case_id=? AND rowid=(SELECT MIN(rowid) FROM observations WHERE case_id=?)',
+                       (b'{}', case_id, case_id))
+        with self.assertRaisesRegex(ValueError, 'Source records'): self.store.detail(case_id)
 
     def test_evidence_table_rejects_overwrite(self):
         detail = self.imported()

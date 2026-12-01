@@ -127,20 +127,52 @@ class AwsS3SqsConnector(Connector):
     def describe(self) -> str:
         return self.settings['queue_url']
 
+    def receive_batch(self, max_items: int) -> list[dict[str, str]]:
+        """Receive up to ``max_items`` messages; SQS returns at most 10 per call."""
+        messages: dict[str, dict[str, str]] = {}
+        wait_seconds = 1
+        while len(messages) < max_items:
+            batch = self.client.receive(min(10, max_items - len(messages)), wait_seconds=wait_seconds)
+            new = [message for message in batch if message['id'] not in messages]
+            if not new:
+                break
+            messages.update((message['id'], message) for message in new)
+            wait_seconds = 0
+        return list(messages.values())
+
+    def read_message(self, message: dict[str, str]) -> list[Payload] | None:
+        """Payloads for one queue message, or None when it references no log files."""
+        files = [(bucket, key) for bucket, key in object_references(message['body']) or [] if is_log_file(key)]
+        if not files:
+            return None
+        payloads = []
+        for bucket, key in files:
+            source_ref = f's3://{bucket}/{key}'
+            try:
+                content = bounded(self.client.get_object(bucket, key), source_ref)
+            except ConnectorError:
+                raise
+            except Exception as error:
+                raise ConnectorError(f'{source_ref} could not be read: {str(error) or type(error).__name__}') from error
+            if content[:2] == b'\x1f\x8b':
+                content = bounded(inflate(content, source_ref), source_ref)
+            payloads.append(Payload(content=content, ack_token=message['receipt'], source_ref=source_ref))
+        return payloads
+
     def pull(self, cursor: dict[str, Any], max_items: int) -> PullResult:
         result = PullResult(cursor=dict(cursor))
-        for message in self.client.receive(max_items, wait_seconds=1):
-            refs = object_references(message['body'])
-            files = [(bucket, key) for bucket, key in refs or [] if is_log_file(key)]
-            if not files:
-                result.skipped.append(message['receipt'])
+        for message in self.receive_batch(max_items):
+            try:
+                payloads = self.read_message(message)
+            except (ConnectorError, KeyError, TypeError, ValueError) as error:
+                # Leave the message on the queue for retry or its dead-letter queue;
+                # one unreadable message must not block the rest of the batch.
+                result.rejected.append((message['receipt'], f"Message {message['id']}: {error}"))
                 continue
-            for bucket, key in files:
-                source_ref = f's3://{bucket}/{key}'
-                content = bounded(self.client.get_object(bucket, key), source_ref)
-                if content[:2] == b'\x1f\x8b':
-                    content = bounded(inflate(content, source_ref), source_ref)
-                result.payloads.append(Payload(content=content, ack_token=message['receipt'], source_ref=source_ref))
+            if payloads is None:
+                result.skipped.append(message['receipt'])
+            else:
+                result.payloads.extend(payloads)
         return result
 
     def acknowledge(self, tokens: list[Any]) -> None:
