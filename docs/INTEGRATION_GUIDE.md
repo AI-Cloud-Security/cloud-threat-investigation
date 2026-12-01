@@ -308,3 +308,38 @@ python run.py explain --model model_tree.json --features features.json
 | `tree_ensemble` | path-based (Saabas) decomposition across trees; internal nodes must carry their mean `value` | none |
 
 Each result includes `complete: true` when the baseline plus all contributions exactly equals the model output. Example models are in `src/cloud_threat/resources/samples/`. Their coefficients are illustrative, not trained values. Signed workspace evidence currently uses the built-in additive profile. See the developer guide for how another model family would be added to signed evidence.
+
+## Behaviour baselines
+
+Every incident is compared with the same principal's earlier events in the same tenant, taken from other incidents in the workspace, and only events before the incident's first event. The Overview tab lists what changed; the inbox shows a **New behaviour** badge and the filter can select those incidents.
+
+| Signal | Raised when |
+|---|---|
+| First access to this resource | The principal has no earlier event on this resource |
+| Actions not seen before | The incident contains actions the principal never performed earlier |
+| Activity at unusual hours | An event falls more than one hour away from every hour (UTC) the principal was active earlier |
+| Activity spike | The busiest day has at least 5 events and at least three times the principal's median events per active day |
+
+At least 10 earlier events are needed before these comparisons are made; with fewer, the incident says so instead of guessing. The more history a workspace holds (for example from a live connection), the more useful the signals become. Signals are investigation context like the ATT&CK mapping: they are computed when an incident is read and are not part of the signed evidence or the score.
+
+## AI triage summaries (optional)
+
+With the assistant enabled, the Overview tab offers **Generate AI summary**. Claude returns a short description of what happened, points of concern and points suggesting expected activity (each citing event IDs), suggested next checks, a suggested conclusion with confidence, and a draft rationale. **Use as assessment draft** copies the conclusion and rationale into the assessment form for the analyst to edit; the signed audit entry then records that the assessment was AI-assisted, with the model and draft time.
+
+Enable it:
+
+```bash
+python -m pip install "cloud-threat-investigation[ai]"     # or: pip install anthropic
+export ANTHROPIC_API_KEY=...                                # or sign in with: ant auth login
+python run.py --ai-assistant                                # or CTI_AI_ASSISTANT=1
+```
+
+| Option | Default | Purpose |
+|---|---|---|
+| `--ai-assistant` / `CTI_AI_ASSISTANT=1` | off | Turn the assistant on |
+| `--ai-model` / `CTI_AI_MODEL` | `claude-opus-5-5` | Claude model to use |
+| `--ai-no-redaction` / `CTI_AI_REDACTION=0` | masking on | Send identifiers unmasked |
+
+What is sent, and only when an analyst clicks the button: that incident's normalized events (the first and last 100 if there are more than 200), indicators, score breakdown, ATT&CK context, behaviour signals and up to 20 original records truncated to 4,000 characters each. The summary states how many events it was based on. Tenant, principal, resource, account IDs, IP and email addresses are masked by default. A summary is cached per evidence revision, so reopening an incident does not send it again; **Regenerate** requests a new one. With the default model ($4 per million input tokens, $20 per million output tokens), a small incident costs a few cents and a large one (200 events and 20 original records) up to roughly $0.25.
+
+The container image includes the SDK; start it with `-e CTI_AI_ASSISTANT=1 -e ANTHROPIC_API_KEY=...`. See SECURITY.md for the data-handling and prompt-injection safeguards.

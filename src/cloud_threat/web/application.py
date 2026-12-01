@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from cloud_threat import __version__
+from cloud_threat.ai import AssistantConfig, AssistantError, AssistantUnavailable, TriageAssistant
 from cloud_threat.connectors import ConnectionRegistry, ConnectorError, ConnectorService, SyncInProgress
 from cloud_threat.connectors.registry import PROVIDER_NAMES
 from cloud_threat.core.validation import parse_record
@@ -36,7 +37,8 @@ def sdk_installed(module: str) -> bool:
 
 
 def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0.0.1',
-                     allowed_hosts: tuple[str, ...] = (), client_factories: dict | None = None) -> ThreadingHTTPServer:
+                     allowed_hosts: tuple[str, ...] = (), client_factories: dict | None = None,
+                     ai: AssistantConfig | None = None, ai_client=None) -> ThreadingHTTPServer:
     """Create the workspace server.
 
     ``host`` is the bind address (loopback by default). ``allowed_hosts`` adds
@@ -45,6 +47,7 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
     """
     store = InvestigationStore(workspace)
     connections = ConnectorService(store, ConnectionRegistry(workspace), client_factories)
+    assistant = TriageAssistant(ai or AssistantConfig(), ai_client)
     token = secrets.token_urlsafe(32)
     assets = Path(__file__).parent
     routes = {
@@ -86,8 +89,10 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
         def dispatch_error(self, error: Exception) -> None:
             if isinstance(error, NotFoundError):
                 status, message = 404, str(error)
-            elif isinstance(error, SyncInProgress):
+            elif isinstance(error, (SyncInProgress, AssistantUnavailable)):
                 status, message = 409, str(error)
+            elif isinstance(error, AssistantError):
+                status, message = 502, str(error)
             elif isinstance(error, ConnectorError):
                 status, message = 502, str(error)
             elif isinstance(error, ConflictError):
@@ -121,7 +126,8 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
                     self.send_json(200, {'status': 'ok', 'workspace': 'available'})
                 elif path == '/api/workspace':
                     self.send_json(200, {'cases': store.list_cases(), 'key_fingerprint': fingerprint(store.public_key),
-                                         'identity_assurance': 'self-asserted-local-analyst', 'version': __version__})
+                                         'identity_assurance': 'self-asserted-local-analyst', 'version': __version__,
+                                         'ai': assistant.config.public()})
                 elif path == '/api/summary.jsonl':
                     lines = b''.join(json.dumps(row, ensure_ascii=False).encode('utf8') + b'\n' for row in store.summary())
                     self.send_bytes(200, lines, 'application/x-ndjson; charset=utf-8', 'investigation-summary.jsonl')
@@ -216,11 +222,13 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
                     else:
                         connections.registry.delete(connection_id)
                         self.send_json(200, {'deleted': connection_id})
+                elif match := re.fullmatch(r'/api/cases/([0-9a-f-]{36})/ai-summary', path):
+                    self.send_json(200, assistant.summarize(store.detail(match.group(1)), bool(data.get('refresh'))))
                 elif match := re.fullmatch(r'/api/cases/([0-9a-f-]{36})/(assessment|note|evidence|preview|approve|execution|close)', path):
                     case_id, command = match.groups()
                     common = (case_id, data.get('version'), actor)
                     if command == 'assessment':
-                        result = store.assess(*common, data.get('assessment'), data.get('rationale'))
+                        result = store.assess(*common, data.get('assessment'), data.get('rationale'), data.get('ai_assisted'))
                     elif command == 'note':
                         result = store.note(*common, data.get('note'))
                     elif command == 'evidence':
@@ -246,4 +254,5 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
     server.daemon_threads = True
     server.store = store
     server.connections = connections
+    server.assistant = assistant
     return server

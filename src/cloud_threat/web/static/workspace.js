@@ -1,6 +1,6 @@
 "use strict";
 
-const state = { cases: [], current: null, selected: null, tab: "overview", preview: null, view: "investigations" };
+const state = { cases: [], current: null, selected: null, tab: "overview", preview: null, view: "investigations", ai: { enabled: false }, aiSummary: null, aiDraft: null };
 const token = document.querySelector('meta[name="workspace-token"]').content;
 const el = (id) => document.getElementById(id);
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -74,6 +74,7 @@ function entities(item) {
 async function refresh(selectId = state.selected) {
   const result = await api("/api/workspace");
   state.cases = result.cases;
+  state.ai = result.ai || { enabled: false };
   el("key-short").textContent = result.key_fingerprint.slice(0, 24) + "…";
   el("key-short").title = result.key_fingerprint;
   el("case-count").textContent = state.cases.length;
@@ -114,12 +115,12 @@ function renderList() {
   const query = el("search").value.toLowerCase();
   const filter = el("filter").value;
   const items = state.cases.filter((item) => (!query || `${item.headline || ""} ${item.principal} ${item.resource} ${item.tenant}`.toLowerCase().includes(query)) &&
-    (filter === "all" || (filter === "active" ? item.status !== "closed" : item.status === filter)));
+    (filter === "all" || (filter === "active" ? item.status !== "closed" : filter === "behaviour" ? item.behaviour_notable > 0 && item.status !== "closed" : item.status === filter)));
   el("case-list").innerHTML = items.length ? items.map((item) => `
     <button class="case-item ${state.selected === item.id ? "selected" : ""}" data-action="select" data-id="${item.id}" aria-current="${state.selected === item.id}" aria-label="${escapeHtml(item.headline || "Incident")}: ${escapeHtml(item.principal)} on ${escapeHtml(item.resource)}, ${item.risk_points} risk points, ${escapeHtml(labelFrom(statusLabels, item.status))}">
       <span class="case-score ${item.alert ? "alert" : ""}">${item.risk_points}</span>
       <span class="case-body"><strong>${escapeHtml(item.headline || "Access activity")}</strong><small class="case-entities" title="${escapeHtml(item.principal)} → ${escapeHtml(item.resource)}">${escapeHtml(item.principal)} → ${escapeHtml(item.resource)}</small>
-      <span class="case-foot">${badge(item)}<small title="Tenant ${escapeHtml(item.tenant)}, evidence revision ${item.revision}">${escapeHtml(item.tenant)}</small></span></span>
+      <span class="case-foot">${badge(item)}${item.behaviour_notable ? `<span class="badge amber" title="${plural(item.behaviour_notable, "behaviour change")} compared with this principal's history">New behaviour</span>` : ""}<small title="Tenant ${escapeHtml(item.tenant)}, evidence revision ${item.revision}">${escapeHtml(item.tenant)}</small></span></span>
     </button>`).join("") : `<p class="subtle">${state.cases.length ? "No incidents match the current search or filter." : "No incidents yet. Import records to begin."}</p>`;
 }
 
@@ -137,6 +138,7 @@ async function openHighestRisk(caseIds) {
 async function loadCase(id) {
   const result = await api(`/api/cases/${id}`);
   if (state.current && state.current.case.root !== result.case.root) state.preview = null;
+  if (!state.current || state.current.case.id !== result.case.id || state.current.case.root !== result.case.root) { state.aiSummary = null; state.aiDraft = null; }
   state.current = result; state.selected = id;
   renderList(); renderDetail();
 }
@@ -173,6 +175,8 @@ function overview() {
   return `<div class="two-columns"><section class="card"><h3>Risk score ${severityBadge(data.decision.alert)}</h3><div class="score-line"><span class="score ${data.decision.alert ? "alert" : ""}">${item.risk_points}</span><span class="score-unit">points · alert threshold ${data.decision.threshold}</span></div>${scoreGauge(item.risk_points, data.decision.threshold, data.decision.alert)}<p class="sr-only">${item.risk_points} risk points. Alert threshold ${data.decision.threshold}. ${data.decision.alert ? "Alert raised." : "No alert."}</p><p class="hint">Calculated with a transparent, configured scoring profile. The score is not a probability of compromise and does not replace analyst judgement.</p></section>
     <section class="card"><h3>Score breakdown</h3>${contributionBars(data.attribution, item.risk_points)}<p class="hint">Each indicator adds its configured weight when it is observed in at least one source record.</p></section></div>
     ${techniqueSection(data.techniques || [])}
+    ${behaviourSection(data.behaviour)}
+    ${aiSection()}
     ${item.assessment ? `<div class="callout ${item.assessment === "expected" ? "green" : "amber"}">${icon(item.assessment === "expected" ? "check" : "alert")}<div><strong>Assessment: ${escapeHtml(labelFrom(assessmentLabels, item.assessment))}</strong><p>${escapeHtml(item.rationale)}</p></div></div>` : `<div class="callout">${icon("activity")}<div><strong>Recommended next step</strong><p>Review the source events on the Evidence tab, then record whether the activity is expected, requires more evidence or indicates a threat.</p></div></div>`}
     ${item.status === "closed" ? `<div class="callout green">${icon("lock")}<div>This investigation is closed and read-only.</div></div>` : item.approval ? `<div class="callout">${icon("activity")}<div>A response has been approved. Continue on the Response tab, or add evidence on the Evidence tab to start a new assessment.</div></div>` : `<form id="assessment-form" class="form-card"><h3>${item.assessment ? "Update assessment" : "Record assessment"}</h3><p class="hint">The conclusion and rationale are signed into the audit trail.</p><label for="assessment">Conclusion</label><select id="assessment" required><option value="">Select a conclusion</option><option value="expected">Expected activity</option><option value="needs_evidence">More evidence required</option><option value="threat">Suspected threat</option></select><label for="rationale">Rationale</label><textarea id="rationale" maxlength="4000" required placeholder="Summarize the evidence and context that support this conclusion."></textarea><button class="primary" type="submit">Save assessment</button></form>`}
     ${item.status === "closed" ? "" : `<form id="note-form" class="form-card"><h3>Investigation note</h3><label class="sr-only" for="investigation-note">Investigation note</label><textarea id="investigation-note" maxlength="4000" required placeholder="Context, open questions or external references."></textarea><button class="secondary" type="submit">Add note</button></form>`}`;
@@ -181,6 +185,30 @@ function overview() {
 function techniqueSection(techniques) {
   if (!techniques.length) return "";
   return `<section class="techniques"><h3>Related MITRE ATT&amp;CK techniques</h3><ul class="technique-list">${techniques.map((item) => `<li><a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer"><span class="technique-id">${escapeHtml(item.id)}</span>${escapeHtml(item.name)}</a><span class="subtle">${escapeHtml(item.tactic)} · ${escapeHtml(item.indicators.map((name) => labelFrom(featureLabels, name)).join(", "))}</span></li>`).join("")}</ul><p class="hint">Provided as analytical context. An observed indicator does not confirm that a technique occurred.</p></section>`;
+}
+
+function behaviourSection(context) {
+  if (!context) return "";
+  const basis = context.history_events ? `Compared with ${plural(context.history_events, "earlier event")} for this principal since ${escapeHtml(date(context.history_since))}.` : "";
+  const items = context.signals.length ? `<ul class="signal-list">${context.signals.map((signal) => `<li class="${signal.notable ? "notable" : ""}">${icon(signal.notable ? "alert" : "activity")}<div><strong>${escapeHtml(signal.title)}</strong><p>${escapeHtml(signal.detail)}</p></div></li>`).join("")}</ul>` : `<p class="subtle">${icon("check")} Matches this principal's usual resources, actions, hours and volume.</p>`;
+  return `<section class="card behaviour"><h3>Behaviour compared with history ${context.notable ? `<span class="badge amber">${plural(context.notable, "change")}</span>` : ""}</h3>${items}<p class="hint">${basis} Context only: not part of the signed evidence or the risk score.</p></section>`;
+}
+
+function aiSection() {
+  const item = state.current.case;
+  if (!state.ai.enabled) return `<p class="hint ai-off">${icon("activity")} AI triage summaries are off. An administrator can enable them with <code>--ai-assistant</code>; incident data is then sent to the Claude API.</p>`;
+  const notice = `Sends this incident's events to the Claude API (${escapeHtml(state.ai.model)}). ${state.ai.redact ? "Identifiers are masked before sending." : "Identifiers are sent unmasked."}`;
+  const summary = state.aiSummary;
+  if (!summary) return `<section class="card ai-card"><h3>AI triage summary</h3><p class="hint">${notice}</p><button class="secondary" data-action="ai-summary">${icon("activity")}Generate AI summary</button></section>`;
+  const points = (list) => list.length ? `<ul>${list.map((entry) => `<li>${escapeHtml(entry.point)}${entry.event_ids.length ? ` <span class="subtle mono">${entry.event_ids.map(escapeHtml).join(", ")}</span>` : ""}</li>`).join("")}</ul>` : `<p class="subtle">None identified.</p>`;
+  const canDraft = item.status !== "closed" && !item.approval;
+  return `<section class="card ai-card"><h3>AI triage summary <span class="badge">AI-generated · verify before use</span></h3>
+    <p>${escapeHtml(summary.summary)}</p>
+    <p><strong>Suggested conclusion:</strong> ${escapeHtml(labelFrom(assessmentLabels, summary.suggested_conclusion))} <span class="subtle">(${escapeHtml(summary.confidence)} confidence)</span></p>
+    <div class="two-columns"><div><h4>Points of concern</h4>${points(summary.suspicious_points)}</div><div><h4>Points suggesting expected activity</h4>${points(summary.benign_points)}</div></div>
+    ${summary.next_checks.length ? `<h4>Suggested next checks</h4><ul>${summary.next_checks.map((check) => `<li>${escapeHtml(check)}</li>`).join("")}</ul>` : ""}
+    <p class="hint">${escapeHtml(summary.model)} · ${escapeHtml(date(summary.generated_at))} · based on ${summary.events_included} of ${plural(summary.events_total, "event")}${summary.redacted ? " · identifiers masked" : ""}. The AI can be wrong; check each point against the evidence.</p>
+    <div class="actions">${canDraft ? `<button class="secondary" data-action="ai-use">${icon("check")}Use as assessment draft</button>` : ""}<button class="secondary" data-action="ai-summary" data-refresh="1">Regenerate</button></div></section>`;
 }
 
 function indicator(value) {
@@ -237,7 +265,7 @@ function exportSection() {
 }
 
 function historyView() {
-  return `<h3>Audit trail</h3><p class="hint">Each entry is signed and linked to the previous entry by hash. Analyst names are self-asserted on this workstation.</p><ol class="activity">${[...state.current.history].reverse().map((entry) => { const event = entry.payload; const summary = event.data.note || event.data.rationale || event.data.reason || (event.kind === "imported" ? `Imported ${plural(event.data.records, "source record")} from ${event.data.filename}.` : event.kind === "response_previewed" ? `${actionList(event.data.preview.actions)}: projected score ${event.data.preview.risk_points}.` : `Recorded against evidence revision ${event.state.revision}.`); return `<li><time>${escapeHtml(date(event.occurred_at))}</time><strong>${escapeHtml(labelFrom(historyLabels, event.kind))} <span class="actor">· ${escapeHtml(event.actor)}</span></strong><p>${escapeHtml(summary)}</p><details><summary>Signed entry</summary><pre>${pretty(entry)}</pre></details></li>`; }).join("")}</ol>`;
+  return `<h3>Audit trail</h3><p class="hint">Each entry is signed and linked to the previous entry by hash. Analyst names are self-asserted on this workstation.</p><ol class="activity">${[...state.current.history].reverse().map((entry) => { const event = entry.payload; const summary = event.data.note || event.data.rationale || event.data.reason || (event.kind === "imported" ? `Imported ${plural(event.data.records, "source record")} from ${event.data.filename}.` : event.kind === "response_previewed" ? `${actionList(event.data.preview.actions)}: projected score ${event.data.preview.risk_points}.` : `Recorded against evidence revision ${event.state.revision}.`); return `<li><time>${escapeHtml(date(event.occurred_at))}</time><strong>${escapeHtml(labelFrom(historyLabels, event.kind))} <span class="actor">· ${escapeHtml(event.actor)}</span>${event.data.ai_assisted ? ` <span class="badge">AI-assisted · ${escapeHtml(event.data.ai_assisted.model)}</span>` : ""}</strong><p>${escapeHtml(summary)}</p><details><summary>Signed entry</summary><pre>${pretty(entry)}</pre></details></li>`; }).join("")}</ol>`;
 }
 
 async function fileData(inputId, sourceFormat = "auto") {
@@ -291,7 +319,12 @@ async function submit(form) {
       message(`${plural(result.created, "investigation")} created${result.reused ? `, ${result.reused} already in the workspace` : ""}. Showing the highest-risk incident.`);
       break;
     }
-    case "assessment-form": await mutate("assessment", { assessment: el("assessment").value, rationale: el("rationale").value }); break;
+    case "assessment-form": {
+      const aiAssisted = state.aiDraft ? { ai_assisted: state.aiDraft } : {};
+      await mutate("assessment", { assessment: el("assessment").value, rationale: el("rationale").value, ...aiAssisted });
+      state.aiDraft = null;
+      break;
+    }
     case "note-form": await mutate("note", { note: el("investigation-note").value }); break;
     case "evidence-form": {
       const file = await fileData("additional-events");
@@ -351,6 +384,16 @@ document.addEventListener("click", async (event) => {
       const result = await api("/api/examples", target.dataset.dataset ? { dataset: target.dataset.dataset } : {});
       el("import-dialog").close(); state.tab = "overview";
       await openHighestRisk(result.case_ids); message(`Sample data loaded: ${plural(result.case_ids.length, "incident")}. Showing the highest-risk incident.`);
+    } else if (action === "ai-summary") {
+      message("Requesting an AI summary. This can take up to a minute…");
+      state.aiSummary = await api(`/api/cases/${state.selected}/ai-summary`, { refresh: target.dataset.refresh === "1" });
+      renderDetail(); message(state.aiSummary.cached ? "Showing the AI summary already generated for this evidence revision." : "AI summary ready. Verify each point against the evidence before relying on it.");
+    } else if (action === "ai-use") {
+      const summary = state.aiSummary;
+      el("assessment").value = summary.suggested_conclusion; el("rationale").value = summary.draft_rationale;
+      state.aiDraft = { model: summary.model, generated_at: summary.generated_at };
+      el("rationale").focus();
+      message("Draft added to the assessment form. Edit it as needed; the audit trail will record that the assessment was AI-assisted.");
     } else if (action === "verify") {
       await loadCase(state.selected); message("Evidence signatures, source records and the audit trail passed integrity verification with this workspace key.");
     }

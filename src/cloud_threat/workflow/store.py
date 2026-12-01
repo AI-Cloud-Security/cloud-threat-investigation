@@ -6,10 +6,12 @@ import json
 import sqlite3
 import threading
 import uuid
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, ContextManager
 
+from cloud_threat.core import behaviour
 from cloud_threat.core.canonical import canonical, digest
 from cloud_threat.core.provenance import build
 from cloud_threat.core.scoring import ACTIONS, MODEL, score
@@ -48,6 +50,8 @@ class InvestigationStore:
         # Serializes the find-or-create step of ingest so concurrent connector syncs
         # cannot open two incidents for the same tenant, principal and resource.
         self._ingest_lock = threading.Lock()
+        # (observation count, max rowid) -> events per (tenant, principal), for behaviour baselines.
+        self._activity: tuple[tuple, dict[tuple[str, str], list[tuple[str, dict]]]] | None = None
         with self.transaction() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS schema_info(version INTEGER NOT NULL);
@@ -272,11 +276,14 @@ class InvestigationStore:
     def list_cases(self) -> list[dict]:
         with self.transaction() as db:
             rows = db.execute('SELECT id FROM cases ORDER BY rowid DESC').fetchall()
+            index = self._activity_index(db)
             cases = []
             for row in rows:
                 state, _, bundle, _, _ = self._load(db, row['id'])
                 features = self._features(bundle)
-                cases.append({**state, 'headline': headline(features), 'indicators': features})
+                context = self._behaviour(index, state)
+                cases.append({**state, 'headline': headline(features), 'indicators': features,
+                              'behaviour_notable': context['notable']})
             return sorted(cases, key=lambda case: (case['status'] == 'closed', -case['risk_points'], case['id']))
 
     def detail(self, case_id: str) -> dict:
@@ -295,6 +302,7 @@ class InvestigationStore:
                     'provenance': [{'hash': key, **value} for key, value in nodes.items()],
                     'history': history, 'revisions': revisions, 'response_options': options,
                     'techniques': annotate(features), 'headline': headline(features), 'short_id': bundle['payload']['graph']['short_id'],
+                    'behaviour': self._behaviour(self._activity_index(db), state),
                     'verification': verify(bundle, self.public_key), 'key_fingerprint': fingerprint(self.public_key)}
 
     @staticmethod
@@ -324,6 +332,26 @@ class InvestigationStore:
                              'history_events': len(history), 'created_at': state['created_at'], 'updated_at': state['updated_at']})
         return rows
 
+    def _activity_index(self, db) -> dict[tuple[str, str], list[tuple[str, dict]]]:
+        """Normalized events per tenant and principal, rebuilt only when observations change."""
+        key = tuple(db.execute('SELECT COUNT(*), MAX(rowid) FROM observations').fetchone())
+        cached = self._activity
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        index: dict[tuple[str, str], list[tuple[str, dict]]] = defaultdict(list)
+        for row in db.execute('SELECT o.case_id, o.raw, c.tenant, c.principal FROM observations o '
+                              'JOIN cases c ON c.id = o.case_id'):
+            index[(row['tenant'], row['principal'])].append((row['case_id'], normalize(bytes(row['raw']))))
+        self._activity = (key, dict(index))
+        return self._activity[1]
+
+    @staticmethod
+    def _behaviour(index: dict[tuple[str, str], list[tuple[str, dict]]], state: dict) -> dict:
+        """Behaviour context for one incident (not part of the signed evidence or score)."""
+        entries = index.get((state['tenant'], state['principal']), [])
+        own = [event for case_id, event in entries if case_id == state['id']]
+        return behaviour.assess(own, (event for case_id, event in entries if case_id != state['id']))
+
     @staticmethod
     def response_options(state: dict, policy: dict, features: dict) -> list[dict]:
         allowed = {(edge['principal'], edge['resource'], edge['action']) for edge in policy['edges']}
@@ -341,11 +369,18 @@ class InvestigationStore:
                                 'below_threshold': score(preview) < MODEL['threshold'], 'applied': False})
         return sorted(results, key=lambda item: item['cost'])
 
-    def assess(self, case_id: str, expected: int, actor: str, assessment: str, rationale: str) -> dict:
+    def assess(self, case_id: str, expected: int, actor: str, assessment: str, rationale: str,
+               ai_assisted: dict | None = None) -> dict:
         actor = required_text(actor, 'Analyst name', 100)
         rationale = required_text(rationale, 'Assessment rationale')
         if assessment not in {'expected', 'needs_evidence', 'threat'}:
             raise ValueError('Select a conclusion: expected activity, more evidence required or suspected threat.')
+        extra = {}
+        if ai_assisted is not None:
+            if not isinstance(ai_assisted, dict) or set(ai_assisted) != {'model', 'generated_at'}:
+                raise ValueError('AI assistance must name the model and when the draft was generated.')
+            extra['ai_assisted'] = {'model': required_text(ai_assisted['model'], 'AI model', 100),
+                                    'generated_at': required_text(ai_assisted['generated_at'], 'AI draft time', 64)}
         with self.transaction() as db:
             state, _, _, _, _ = self._load(db, case_id)
             self._check_version(state, expected)
@@ -353,7 +388,7 @@ class InvestigationStore:
                 raise ConflictError('A response is already approved. Record its outcome or add new evidence before reassessing.')
             state.update(assessment=assessment, rationale=rationale,
                          status={'expected': 'reviewed_expected', 'needs_evidence': 'needs_evidence', 'threat': 'reviewed_threat'}[assessment])
-            self._commit(db, state, actor, 'assessed', {'assessment': assessment, 'rationale': rationale})
+            self._commit(db, state, actor, 'assessed', {'assessment': assessment, 'rationale': rationale, **extra})
         return self.detail(case_id)
 
     def note(self, case_id: str, expected: int, actor: str, text: str) -> dict:

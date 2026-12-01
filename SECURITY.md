@@ -12,6 +12,12 @@ Provider adapters parse untrusted exports with the same size and record limits a
 
 The API uses a random per-process browser request token, same-origin validation, bounded JSON requests, explicit routes and parameterized SQL. Static assets are allowlisted. Responses include no-store, content security policy, anti-framing, no-sniff and no-referrer headers. These controls do not protect a compromised workstation or stop another authorized local process from using the API.
 
+### Optional AI triage summaries
+
+AI summaries are off unless the operator starts the workspace with `--ai-assistant` (or `CTI_AI_ASSISTANT=1`). When enabled, an analyst's request sends that one incident's normalized events, indicators, score, behaviour context and up to 20 original records (each truncated to 4,000 characters) to the Claude API over HTTPS. Nothing is sent in the background. By default the tenant, principal, resource, 12-digit account IDs, IP addresses and email addresses are replaced with placeholders before sending and restored in the reply; `--ai-no-redaction` turns this off. Other content of original records, such as resource names in request parameters, is not masked. Data handling and retention are governed by your agreement with Anthropic; use an organization approved for this data.
+
+Log fields can be attacker-controlled, so the incident is sent as delimited data under a fixed instruction that it must not be followed, the reply must match a fixed JSON schema, event IDs it cites are checked against the incident, and the model has no tools. AI output is displayed as advisory, never changes scores, status or approvals, and is escaped like all other text. When an analyst saves an assessment from an AI draft, the signed audit entry records the model and draft time. Credentials come from `ANTHROPIC_API_KEY` or an `ant auth login` profile and are never stored by the workspace.
+
 ## Data and workflow controls
 
 Imports are bounded and validated before any case is committed. Strict JSON parsing rejects duplicate keys and non-finite constants. Required strings, timezone-aware timestamps and binary integer indicators are validated. Conflicting duplicate event IDs and cross-incident evidence additions are rejected. Absent policy grants no response capability.
@@ -28,7 +34,7 @@ The public key and its SHA-256 fingerprint are available in the UI. A key bundle
 
 ## Boundaries
 
-Signatures establish integrity relative to a trusted key. They do not establish truthful source records, a correct decision, authenticated analyst identity, verified cloud configuration, security effectiveness or legal admissibility. Scores use a configured additive profile; no trained model, detection accuracy, commercial adoption or operational impact is asserted.
+Signatures establish integrity relative to a trusted key. They do not establish truthful source records, a correct decision, authenticated analyst identity, verified cloud configuration, security effectiveness or legal admissibility. Scores use a configured additive profile; no trained model, detection accuracy, commercial adoption or operational impact is asserted. Behaviour signals are computed at read time from the workspace's own history; they are context, not signed evidence, and depend on how complete that history is. AI summaries can be wrong or incomplete.
 
 Database triggers are application-level controls, not WORM retention. A workstation administrator can alter database structure, access the key, replace files or restore an older complete workspace. Offline integrity checks cannot establish freshness against such a full rollback. Host-clock timestamps are untrusted. Exports retain sensitive records, identities, resources, notes and references; review them before sharing.
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+- Behaviour baselines: each incident is compared with the same principal's earlier activity (first access to a resource, new actions, unusual hours, activity spikes). Shown on the Overview tab, flagged in the inbox and selectable with a **New behaviour** filter. Context only; not part of the signed evidence or score.
+- Optional AI triage summaries with Claude (`--ai-assistant`, `[ai]` extra): summary, points of concern and of expected activity with cited event IDs, next checks, suggested conclusion and a draft rationale. Off by default; identifiers masked before sending; fixed output schema and prompt-injection safeguards; refusal fallback enabled. Assessments saved from an AI draft record the model in the signed audit trail.
+
 ### Fixes
 - AWS connections now honour the batch size: messages are received in rounds of up to 10 (the SQS limit) until the batch is full or the queue is empty. Previously each sync read at most 10 messages.
 - An unreadable AWS queue message (not JSON, malformed, missing or inaccessible object, invalid gzip, over 16 MiB) is reported as a rejected payload and left for retry or the dead-letter queue instead of failing the whole sync.

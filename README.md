@@ -41,6 +41,8 @@ This project answers all four questions in one workflow and keeps every step in 
 - **Offline verification.** `verify-export` checks every file hash, signature, revision and history link against a public key you trust.
 - **Live cloud connections.** Stream audit events directly from AWS (CloudTrail via S3 + SQS), Microsoft Azure (Event Hubs) and Google Cloud (Pub/Sub) on a schedule. Delivery is at-least-once with checkpoints, credentials are never stored, and streamed events extend open incidents without resetting analyst decisions.
 - **AWS, Azure, Google Cloud and OCSF import.** Built-in adapters convert AWS CloudTrail, Azure Monitor (Activity Log and Storage logs), Google Cloud Audit Logs and OCSF API Activity exports using explicit, documented rules. The original provider event is kept inside the signed evidence.
+- **Behaviour baselines.** Each incident is compared with the same identity's earlier activity: first access to a resource, actions never seen before, activity at unusual hours and activity spikes. Incidents with changes are flagged in the inbox and can be filtered.
+- **Optional AI triage summaries.** With `--ai-assistant`, analysts can ask Claude for a plain-language summary of an incident, points of concern with cited event IDs, suggested next checks and a draft rationale. Off by default; identifiers are masked before sending; the analyst decides and the audit trail records AI-assisted assessments.
 - **MITRE ATT&CK context.** Each case lists the related ATT&CK techniques for its indicators, in the UI and in the exported report.
 - **Separation of duties.** A policy can require that a different analyst approves the response than the one who assessed the case.
 - **SIEM-ready summary.** A one-click JSONL export, with one row per case, for Splunk, Elastic, Sentinel or ticketing tools.
@@ -168,7 +170,8 @@ Open cases export as **interim**. Closed cases export as **final**. The [evidenc
 | Ed25519 signatures, hash-chained history, append-only DB triggers | HSM/KMS-backed keys, trusted timestamps |
 | Offline verification against a pinned public key | WORM retention (e.g. S3 Object Lock) |
 | Policy-gated response previews and approvals | Automatic cloud remediation |
-| Import validation, bounded inputs, conflict detection | Automated detection models |
+| Import validation, bounded inputs, conflict detection | Trained detection models |
+| Behaviour baselines as investigation context; optional AI summaries (off by default, identifiers masked) | Behaviour or AI findings in the signed score |
 | Live connectors with read-only, provider-native credentials (none stored) | Credential vault integration |
 
 The signing key is stored unencrypted in `workspace/signing-key.bin`. Back up `workspace/` as a whole while the service is stopped, and never commit it. See [SECURITY.md](SECURITY.md) for the complete trust boundaries.
@@ -179,7 +182,7 @@ Planned directions, in rough priority order. Contributions are welcome.
 
 Delivered: AWS CloudTrail, Azure, Google Cloud and OCSF adapters, ATT&CK context, separation of duties, a SIEM summary export, a container image and model-agnostic attribution (0.3.0); live connections to AWS, Azure and Google Cloud with checkpoints (0.4.0).
 
-1. **AI-assisted detection.** Per-identity behavioral baselines and anomaly detection, then a classifier trained on analyst verdicts, with explanations bound into signed evidence.
+1. **AI-assisted detection.** Behaviour baselines and AI triage summaries are available (unreleased); next, bind behaviour findings into signed evidence and train a classifier on analyst verdicts.
 2. **Managed signing and trusted time.** AWS KMS, Azure Key Vault, GCP KMS and PKCS#11 signers, plus RFC 3161 timestamps.
 3. **Immutable storage export.** S3 Object Lock, Azure immutable blob and GCS bucket lock.
 4. **Team deployment.** OIDC sign-in, identity-backed approver roles and a PostgreSQL backend.
@@ -192,6 +195,7 @@ Delivered: AWS CloudTrail, Azure, Google Cloud and OCSF adapters, ATT&CK context
 ```bash
 python run.py                                   # start the workspace (default port 8765)
 python run.py --workspace path/to/ws --port 8766 --no-browser
+python run.py --ai-assistant                    # enable AI triage summaries (needs the [ai] extra and ANTHROPIC_API_KEY)
 python run.py test                              # unit, workflow, HTTP and signature tests
 python run.py check                             # end-to-end import → closure → export → verify
 python run.py verify-export case.zip --trusted-key key.bin
@@ -229,7 +233,8 @@ cloud-threat-connections sync
 |---|---|
 | `src/cloud_threat/connectors/` | Live AWS (S3 + SQS), Azure (Event Hubs) and Google Cloud (Pub/Sub) connections, checkpoints and scheduler |
 | `src/cloud_threat/adapters/` | CloudTrail, Azure, Google Cloud and OCSF conversion to normalized records |
-| `src/cloud_threat/core/` | Validation, scoring, attribution, ATT&CK context, policy-constrained response search, canonical encoding, provenance, signing |
+| `src/cloud_threat/core/` | Validation, scoring, attribution, ATT&CK context, behaviour baselines, policy-constrained response search, canonical encoding, provenance, signing |
+| `src/cloud_threat/ai/` | Optional Claude triage summaries: masking, prompt, response validation |
 | `src/cloud_threat/workflow/` | Imports, SQLite store and workflow rules, signing identity, export and verification |
 | `src/cloud_threat/web/` | Loopback HTTP API and the HTML/CSS/JavaScript workspace |
 | `src/cloud_threat/resources/` | Synthetic datasets, CloudTrail/Azure/Google Cloud/OCSF samples, example models and policies |

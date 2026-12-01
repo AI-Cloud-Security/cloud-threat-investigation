@@ -438,3 +438,17 @@ label.checkbox input { width: auto; }
 @media (max-width: 960px) { .connection-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .provider-options { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } .form-grid .span-2 { grid-column: auto; } .connection-head { flex-wrap: wrap; } }
 @media (max-width: 600px) { .connection-card { padding: 16px; } .connection-head .badge { margin-left: 50px; } }
+
+/* Behaviour baselines and AI triage */
+.card.behaviour, .card.ai-card { margin-top: 16px; }
+.card h3 .badge { margin-left: 6px; vertical-align: middle; }
+.card h4 { margin: 14px 0 6px; font-size: 13px; }
+.signal-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.signal-list li { display: flex; gap: 10px; font-size: 13px; }
+.signal-list li > .icon { margin-top: 2px; color: var(--text-3); flex: none; }
+.signal-list li.notable > .icon { color: var(--warn); }
+.signal-list p { margin: 2px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
+.ai-card ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.ai-card ul li { margin: 4px 0; overflow-wrap: anywhere; }
+.ai-card > p { font-size: 13px; overflow-wrap: anywhere; }
+.ai-off { display: flex; align-items: center; gap: 6px; margin-top: 16px; }

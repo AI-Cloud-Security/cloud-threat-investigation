@@ -54,13 +54,18 @@ try {
   };
   elements.get('filter').value = 'all';
   const storage = new Map();
+  // The AI endpoint is stubbed: the harness never sends data to an external service.
+  const fakeAiSummary = { summary: 'Public read <b>of payments</b> storage.', suggested_conclusion: 'needs_evidence', confidence: 'medium',
+    suspicious_points: [{ point: 'Large read from an unusual region', event_ids: ['evt-001'] }], benign_points: [], next_checks: ['Confirm the caller.'],
+    draft_rationale: 'AI draft: need the caller identity before concluding.', model: 'claude-opus-5-5', generated_at: '2026-12-01T10:00:00+00:00',
+    redacted: true, events_included: 2, events_total: 2, cached: false, usage: {} };
   class FileReader {
     readAsDataURL(file) {
       this.result = `data:application/octet-stream;base64,${file.bytes.toString('base64')}`;
       queueMicrotask(() => this.onload());
     }
   }
-  const context = vm.createContext({ document, FileReader, console, localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }, fetch: (url, options) => fetch(new URL(url, base), options) });
+  const context = vm.createContext({ document, FileReader, console, localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }, fetch: (url, options) => (String(url).endsWith('/ai-summary') ? Promise.resolve(new Response(JSON.stringify(fakeAiSummary), { status: 200, headers: { 'Content-Type': 'application/json' } })) : fetch(new URL(url, base), options)) });
   const source = await readFile(path.join(root, 'src/cloud_threat/web/static/workspace.js'), 'utf8');
   vm.runInContext(source, context);
   await vm.runInContext('refresh()', context);
@@ -95,8 +100,19 @@ try {
   check(element('case-detail').innerHTML.includes('&lt;img'), 'Untrusted analyst text must be escaped.');
   check(!element('case-detail').innerHTML.includes('<img'), 'Untrusted analyst text must not create markup.');
   await click('tab', { tab: 'overview' });
-  fill('assessment', 'needs_evidence'); fill('rationale', 'Need another source observation.'); await submit('assessment-form');
+  check(element('case-detail').innerHTML.includes('Behaviour compared with history'), 'Overview must show behaviour compared with history.');
+  check(element('case-detail').innerHTML.includes('AI triage summaries are off'), 'Overview must explain that AI summaries are off by default.');
+  vm.runInContext('state.ai = { enabled: true, model: "claude-opus-5-5", redact: true }; renderDetail();', context);
+  check(element('case-detail').innerHTML.includes('Identifiers are masked before sending'), 'Enabled AI must state what is sent.');
+  await click('ai-summary');
+  check(element('case-detail').innerHTML.includes('AI-generated · verify before use'), 'AI summary must be labelled as AI-generated.');
+  check(!element('case-detail').innerHTML.includes('<b>of payments'), 'AI text must be escaped.');
+  await click('ai-use');
+  check(element('assessment').value === 'needs_evidence' && element('rationale').value.startsWith('AI draft'), 'AI draft must fill the assessment form.');
+  fill('rationale', 'AI draft reviewed: need another source observation.'); await submit('assessment-form');
   check(state().current.case.status === 'needs_evidence', 'Assessment must enter the evidence-collection branch.');
+  check(state().current.history.at(-1).payload.data.ai_assisted?.model === 'claude-opus-5-5', 'An AI-assisted assessment must be recorded in the signed audit trail.');
+  vm.runInContext('state.ai = { enabled: false };', context);
   await click('tab', { tab: 'evidence' });
   const records = await readFile(path.join(root, 'src/cloud_threat/resources/investigation_examples.jsonl'), 'utf8');
   const extra = JSON.parse(records.split('\n')[0]); extra.event_id = 'ui-additional-003';
@@ -134,6 +150,8 @@ try {
   check(state().current.case.disposition === 'escalated', 'Escalation must close with a reference.');
   fill('filter', 'closed'); element('filter').events.get('change')();
   check((element('case-list').innerHTML.match(/class="case-item /g) || []).length === 3, 'Closed filter must include all completed cases.');
+  fill('filter', 'behaviour'); element('filter').events.get('change')();
+  check(element('case-list').innerHTML.includes('No incidents match'), 'New-behaviour filter must exclude incidents without behaviour changes.');
   fill('filter', 'all'); element('filter').events.get('change')();
 
   await click('import');
@@ -148,7 +166,7 @@ try {
   file('event-file', 'own-events.json', JSON.stringify({ events: [ownEvent] })); await submit('import-form');
   check(state().current.case.principal === 'json-service', 'JSON-container upload must complete through the UI form.');
   check(storage.get('cti-analyst') === 'UI Analyst', 'Analyst name must be retained locally.');
-  console.log('UI controller checks passed: empty state, actor errors, three-case inbox, search, escaped notes, evidence revision, response approval, external outcome, all closure branches, trusted-key export, filtering and CSV/JSON imports.');
+  console.log('UI controller checks passed: empty state, actor errors, three-case inbox, search, escaped notes, evidence revision, response approval, external outcome, all closure branches, trusted-key export, filtering, CSV/JSON imports, behaviour context and the AI draft flow.');
 } finally {
   if (child.exitCode === null) { child.kill(); await once(child, 'exit'); }
   await rm(temporary, { recursive: true, force: true });
