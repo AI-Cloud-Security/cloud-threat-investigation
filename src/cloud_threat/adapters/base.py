@@ -113,9 +113,11 @@ def convert(content: bytes, source_format: str, config: AdapterConfig | None = N
     if len(events) > MAX_SOURCE_EVENTS:
         raise ValueError(f'Source file exceeds {MAX_SOURCE_EVENTS} events')
     records = []
+    errors = []
     for index, event in enumerate(events, start=1):
         if not isinstance(event, dict):
-            raise ValueError(f'Source event {index} must be a JSON object')
+            errors.append(f'Source event {index} must be a JSON object')
+            continue
         try:
             record = adapter(event, config)
             if record is None:
@@ -123,8 +125,11 @@ def convert(content: bytes, source_format: str, config: AdapterConfig | None = N
             record = finish(record, config)
             normalize(json.dumps(record).encode('utf8'))
         except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(f'Source event {index}: {error}') from error
+            errors.append(f'Source event {index}: {error}')
+            continue
         records.append(record)
+    if errors:
+        raise ValueError('Import validation failed:\n' + '\n'.join(f'- {error}' for error in errors))
     if not records:
         raise ValueError('No importable events were found in the source file')
     return records

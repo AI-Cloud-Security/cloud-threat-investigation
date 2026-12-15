@@ -314,10 +314,10 @@ pre { white-space: pre-wrap; background: var(--panel-2); border: 1px solid var(-
 .activity summary { font-size: 12px; font-weight: 500; color: var(--text-3); }
 
 /* Notices and dialogs */
-#message { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 11px 15px; background: var(--ok-soft); border: 1px solid var(--ok-line); border-radius: var(--radius); font-size: 13px; }
+#message { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 11px 15px; background: var(--ok-soft); border: 1px solid var(--ok-line); border-radius: var(--radius); font-size: 13px; white-space: pre-wrap; }
 #message[hidden] { display: none; }
 #message.error { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); }
-#import-feedback { padding: 11px 14px; margin-bottom: 14px; border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
+#import-feedback { padding: 11px 14px; margin-bottom: 14px; border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 13px; white-space: pre-wrap; }
 dialog { border: 1px solid var(--border); border-radius: 14px; padding: 24px 26px; max-width: 600px; width: calc(100% - 32px); color: var(--text); background: var(--panel); max-height: 90vh; box-shadow: var(--shadow-lg); }
 dialog::backdrop { background: rgba(2, 6, 23, .55); backdrop-filter: blur(2px); }
 dialog > p { color: var(--text-2); }

@@ -14,6 +14,15 @@ FIELDS = ('tenant', 'event_id', 'timestamp', 'principal', 'resource', 'action',
           'public_access', 'unusual_region', 'large_read')
 
 
+class ImportValidationError(ValueError):
+    """A collection of import errors, kept together for actionable feedback."""
+
+    def __init__(self, errors: list[str]):
+        self.errors = errors
+        message = 'Import validation failed:\n' + '\n'.join(f'- {error}' for error in errors)
+        super().__init__(message)
+
+
 def read_records(content: bytes, format_name: str, adapter_settings: dict[str, Any] | None = None) -> list[bytes]:
     """Validate all records before any incident is committed.
 
@@ -30,42 +39,61 @@ def read_records(content: bytes, format_name: str, adapter_settings: dict[str, A
     try:
         text = content.decode('utf-8-sig')
         if format_name == 'jsonl':
-            records = [line.removesuffix('\r').encode('utf8') for line in text.split('\n') if line.strip()]
+            records = []
+            for line_number, line in enumerate(text.split('\n'), start=1):
+                if line.strip():
+                    records.append((line_number, line.removesuffix('\r').encode('utf8')))
         elif format_name == 'json':
             container = parse_record(content, max_bytes=MAX_UPLOAD_BYTES)
             values = container.get('events')
             if not isinstance(values, list):
                 raise ValueError('JSON imports require an object with an "events" array.')
-            records = [canonical(value) for value in values]
+            records = [(index, canonical(value)) for index, value in enumerate(values, start=1)]
         elif format_name == 'csv':
             reader = csv.DictReader(io.StringIO(text, newline=''))
             if reader.fieldnames is None or len(set(reader.fieldnames)) != len(reader.fieldnames):
-                raise ValueError('CSV column headers must be unique.')
+                raise ImportValidationError(['CSV column headers must be unique.'])
             if not set(FIELDS).issubset(reader.fieldnames):
-                raise ValueError('The CSV file is missing required columns. Download the CSV template for the expected format.')
+                raise ImportValidationError(['CSV file is missing required columns. Download the CSV template for the expected format.'])
             records = []
+            csv_errors = []
             for index, row in enumerate(reader, start=2):
                 if index > MAX_RECORDS + 1:
-                    raise ValueError('The import exceeds the limit of 10,000 records.')
+                    raise ImportValidationError(['The import exceeds the limit of 10,000 records.'])
                 if None in row or any(row.get(field) is None for field in FIELDS):
-                    raise ValueError(f'CSV row {index} has an unexpected number of columns.')
+                    csv_errors.append(f'CSV row {index} has an unexpected number of columns.')
+                    continue
+                valid = True
                 for field in FIELDS[-3:]:
                     if row[field] not in ('0', '1'):
-                        raise ValueError(f'CSV row {index}: {field} must be 0 or 1.')
-                    row[field] = int(row[field])
-                records.append(canonical(row))
+                        csv_errors.append(f'CSV row {index}: {field} must be 0 or 1.')
+                        valid = False
+                    else:
+                        row[field] = int(row[field])
+                if valid:
+                    records.append((index, canonical(row)))
+            if csv_errors:
+                raise ImportValidationError(csv_errors)
         else:
             raise ValueError('Unsupported format. Supported formats: jsonl, csv, json, cloudtrail, azure, gcp and ocsf.')
     except (UnicodeError, csv.Error) as error:
         raise ValueError('The file must be UTF-8 text in the selected format.') from error
+
     if not 1 <= len(records) <= MAX_RECORDS:
         raise ValueError('An import must contain between 1 and 10,000 records.')
-    for index, record in enumerate(records, start=1):
+
+    errors = []
+    valid_records = []
+    for index, record in records:
         try:
             normalize(record)
+            valid_records.append(record)
         except (ValueError, TypeError) as error:
-            raise ValueError(f'Record {index}: {error}') from error
-    return records
+            location = f'CSV row {index}' if format_name == 'csv' else f'Record {index}'
+            errors.append(f'{location}: {error}')
+    if errors:
+        raise ImportValidationError(errors)
+    return valid_records
 
 
 def group_records(records: list[bytes]) -> dict[tuple[str, str, str], list[bytes]]:

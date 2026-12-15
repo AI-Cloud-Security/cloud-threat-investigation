@@ -18,7 +18,7 @@ from cloud_threat.connectors.registry import PROVIDER_NAMES
 from cloud_threat.core.validation import parse_record
 from cloud_threat.workflow.crypto import fingerprint
 from cloud_threat.workflow.exports import export_archive
-from cloud_threat.workflow.imports import FIELDS
+from cloud_threat.workflow.imports import FIELDS, ImportValidationError
 from cloud_threat.workflow.store import ConflictError, InvestigationStore, NotFoundError
 
 LOG = logging.getLogger(__name__)
@@ -98,6 +98,10 @@ def make_application(workspace: str | Path, port: int = 8765, host: str = '127.0
                 status, message = 502, str(error)
             elif isinstance(error, ConflictError):
                 status, message = 409, str(error)
+            elif isinstance(error, ImportValidationError):
+                status, message = 422, str(error)
+                self.send_json(status, {'error': message, 'errors': error.errors})
+                return
             elif isinstance(error, ValueError):
                 status, message = 422, str(error)
             elif isinstance(error, (KeyError, TypeError)):

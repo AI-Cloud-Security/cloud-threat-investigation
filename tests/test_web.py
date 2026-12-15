@@ -74,6 +74,19 @@ class WebTests(unittest.TestCase):
         result = self.post(f'/api/cases/{case_id}/assessment', {'version': 1, 'assessment': 'expected', 'rationale': 'Authorized operation'})
         self.assertEqual(result['case']['assessment'], 'expected')
 
+    def test_import_validation_response_lists_each_bad_record(self):
+        content = base64.b64encode(
+            b'{"tenant":"t","event_id":"one"}\n'
+            b'{"tenant":"t","event_id":"two","timestamp":"not-a-time"}'
+        ).decode()
+        with self.assertRaises(HTTPError) as caught:
+            self.post('/api/import', {'filename': 'records.jsonl', 'format': 'jsonl', 'content': content})
+        body = json.loads(caught.exception.read().decode())
+        self.assertEqual(caught.exception.code, 422)
+        self.assertEqual(len(body['errors']), 2)
+        self.assertIn('Record 1:', body['errors'][0])
+        self.assertIn('Record 2:', body['errors'][1])
+
     def test_conflict_returns_409(self):
         case_id = self.post('/api/examples', {})['case_ids'][0]
         self.post(f'/api/cases/{case_id}/note', {'version': 1, 'note': 'First note'})

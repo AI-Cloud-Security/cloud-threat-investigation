@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from cloud_threat.adapters import convert, load_config
 from cloud_threat.adapters.cloudtrail import to_record as cloudtrail_record
 from cloud_threat.core.evidence import RESOURCE_ROOT
+from cloud_threat.workflow.imports import ImportValidationError, read_records
 from cloud_threat.workflow.store import InvestigationStore
 
 SAMPLES = RESOURCE_ROOT / 'samples'
@@ -136,6 +137,31 @@ class AdapterImportTests(unittest.TestCase):
     def test_settings_rejected_for_normalized_formats(self):
         with self.assertRaisesRegex(ValueError, 'Adapter settings'):
             self.store.import_records((RESOURCE_ROOT / 'sample_events.jsonl').read_bytes(), 'jsonl', 'A', 'e.jsonl', None, {})
+
+    def test_jsonl_validation_collects_multiple_record_errors(self):
+        content = (
+            b'{"tenant":"t","event_id":"one"}\n'
+            b'{"tenant":"t","event_id":"two","timestamp":"not-a-time"}'
+        )
+        with self.assertRaises(ImportValidationError) as caught:
+            read_records(content, 'jsonl')
+        self.assertIn('Record 1:', str(caught.exception))
+        self.assertIn('Record 2:', str(caught.exception))
+        self.assertEqual(len(caught.exception.errors), 2)
+
+    def test_csv_validation_collects_row_numbers_and_all_indicator_errors(self):
+        content = (
+            b'tenant,event_id,timestamp,principal,resource,action,public_access,unusual_region,large_read\n'
+            b't,e1,2026-12-15T14:01:00Z,p,r,read,x,2,maybe\n'
+            b't,e2,2026-12-15T14:02:00Z,p,r,read,0,0,0\n'
+        )
+        with self.assertRaises(ImportValidationError) as caught:
+            read_records(content, 'csv')
+        message = str(caught.exception)
+        self.assertIn('CSV row 2:', message)
+        self.assertIn('public_access', message)
+        self.assertIn('unusual_region', message)
+        self.assertIn('large_read', message)
 
 
 
